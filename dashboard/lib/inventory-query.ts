@@ -13,7 +13,7 @@ export type InventoryQuery = {
   countArgs: unknown[];
 };
 
-// مرتب‌سازی IP به‌صورت عددی (۱۰.۰.۰.۲ قبل ۱۰.۰.۰.۱۰)
+// مرتب‌سازی IP به‌صورت عددی (۱۰.۰.۰.۲ قبل از ۱۰.۰.۰.۱۰)
 export function ipSortExpr(col: string) {
   const r1 = `substr(${col},instr(${col},'.')+1)`;
   const r2 = `substr(${r1},instr(${r1},'.')+1)`;

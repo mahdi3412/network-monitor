@@ -223,10 +223,11 @@ const HARDWARE_SCRIPT = [
   "$bios=Get-CimInstance Win32_BIOS",
   "$os=Get-CimInstance Win32_OperatingSystem",
   "$d=Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $env:SystemDrive }",
+  "$boot=$null; if ($os.LastBootUpTime) { $boot=$os.LastBootUpTime.ToUniversalTime().ToString('o') }",
   "[pscustomobject]@{",
   "manufacturer=$cs.Manufacturer;model=$cs.Model;domain=$cs.Domain;partOfDomain=[bool]$cs.PartOfDomain;",
   "serial=$bios.SerialNumber;biosVersion=$bios.SMBIOSBIOSVersion;",
-  "lastBoot=$os.LastBootUpTime.ToUniversalTime().ToString('o');",
+  "lastBoot=$boot;",
   "diskTotalGb=[math]::Round($d.Size/1GB,1);diskFreeGb=[math]::Round($d.FreeSpace/1GB,1)",
   "} | ConvertTo-Json -Compress"
 ].join("\n");
