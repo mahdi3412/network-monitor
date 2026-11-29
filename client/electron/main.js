@@ -57,6 +57,12 @@ let mainWindow = null;
 let heartbeatTimer = null;
 let networkInfo = { gateway: "", interfaceIp: "", dns: "" };
 let osInfo = { version: "" };
+// آخرین مشخصات سخت‌افزاری موفق (تا اولین جمع‌آوری null است و ارسال نمی‌شود)
+let hardware = null;
+let hardwareNextAt = 0;
+let hardwareLoading = false;
+const HARDWARE_REFRESH_MS = 6 * 60 * 60 * 1000;
+const HARDWARE_RETRY_MS = 30 * 60 * 1000;
 let runtime = {
   connected: false,
   lastAttempt: null,
@@ -209,6 +215,42 @@ async function loadOsInfo() {
   osInfo = { version: buildText ? `${name} (build ${buildText})` : name };
 }
 
+// مشخصات سخت‌افزار (سازنده، مدل، سریال، BIOS، آخرین بوت، دیسک، دامنه) با یک فراخوانی PowerShell.
+// هر ۶ ساعت یک‌بار تازه می‌شود؛ اسکریپت با -EncodedCommand ارسال می‌شود تا مشکل quote نداشته باشد.
+const HARDWARE_SCRIPT = [
+  "$ErrorActionPreference='SilentlyContinue'",
+  "$cs=Get-CimInstance Win32_ComputerSystem",
+  "$bios=Get-CimInstance Win32_BIOS",
+  "$os=Get-CimInstance Win32_OperatingSystem",
+  "$d=Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $env:SystemDrive }",
+  "[pscustomobject]@{",
+  "manufacturer=$cs.Manufacturer;model=$cs.Model;domain=$cs.Domain;partOfDomain=[bool]$cs.PartOfDomain;",
+  "serial=$bios.SerialNumber;biosVersion=$bios.SMBIOSBIOSVersion;",
+  "lastBoot=$os.LastBootUpTime.ToUniversalTime().ToString('o');",
+  "diskTotalGb=[math]::Round($d.Size/1GB,1);diskFreeGb=[math]::Round($d.FreeSpace/1GB,1)",
+  "} | ConvertTo-Json -Compress"
+].join("\n");
+
+// پس‌زمینه اجرا می‌شود (heartbeat منتظرش نمی‌ماند)؛ در صورت شکست ۳۰ دقیقه بعد دوباره تلاش می‌شود
+async function loadHardware() {
+  if (process.platform !== "win32" || hardwareLoading) return;
+  hardwareLoading = true;
+  try {
+    const encoded = Buffer.from(HARDWARE_SCRIPT, "utf16le").toString("base64");
+    const out = await run("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], 20000);
+    let parsed = null;
+    try { parsed = JSON.parse(out.trim()); } catch {}
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length) {
+      hardware = parsed;
+      hardwareNextAt = Date.now() + HARDWARE_REFRESH_MS;
+    } else {
+      hardwareNextAt = Date.now() + HARDWARE_RETRY_MS;
+    }
+  } finally {
+    hardwareLoading = false;
+  }
+}
+
 async function refreshNetworkInfo() {
   const route = await getDefaultRoute();
   networkInfo.gateway = route.gateway;
@@ -235,6 +277,7 @@ function collect() {
     ramMb: Math.round(os.totalmem() / 1024 / 1024),
     gateway: networkInfo.gateway,
     dns: networkInfo.dns,
+    ...(hardware ? { hardware } : {}),
     agentVersion: AGENT_VERSION
   };
 }
@@ -257,6 +300,7 @@ async function heartbeat() {
   publish();
   try {
     await refreshNetworkInfo();
+    if (Date.now() >= hardwareNextAt) loadHardware().catch(() => {});
     const response = await fetch(String(c.serverUrl).replace(/\/$/, "") + "/api/heartbeat", {
       method: "POST",
       headers: { "content-type": "application/json", ...(getKey() ? { "x-agent-key": getKey() } : {}) },
