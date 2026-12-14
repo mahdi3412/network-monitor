@@ -277,7 +277,7 @@ export default function InventoryPage() {
         <input
           className="search"
           type="text"
-          placeholder="جستجو: IP، MAC، نام کامپیوتر، نام کاربر، پرسنلی، ویندوز ..."
+          placeholder="جستجو: IP، MAC، نام کامپیوتر، نام کاربر، پرسنلی، ویندوز، مدل، سریال ..."
           value={qInput}
           onChange={(event) => setQInput(event.target.value)}
         />

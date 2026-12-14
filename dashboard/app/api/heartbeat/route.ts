@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { all, initDb, run } from "../../../lib/db";
-import { configuredNetworkRanges, inputNetworkRanges } from "../../../lib/network-ranges";
 import {
   heartbeatHistoryMinutes,
   heartbeatIntervalSeconds,
@@ -26,14 +25,23 @@ function pruneHeartbeats() {
 
 const same = (a: unknown, b: unknown) => String(a ?? "") === String(b ?? "");
 
+// مقدارهای سخت‌افزاری از کلاینت می‌آیند؛ قبل از ذخیره پاک‌سازی و محدود می‌شوند
 const textOrNull = (value: unknown, max = 200) => {
-  const text = String(value ?? "").trim().slice(0, max);
+  const text = String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
   return text ? text : null;
 };
 const numberOrNull = (value: unknown) => {
   const number = Number(value);
-  return value !== null && value !== "" && Number.isFinite(number) ? number : null;
+  if (value === null || value === undefined || value === "" || !Number.isFinite(number)) return null;
+  return Math.min(1_000_000, Math.max(0, Math.round(number * 10) / 10));
 };
+const isoOrNull = (value: unknown) => {
+  if (!value) return null;
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+};
+// فقط وقتی ایجنت صریحاً بگوید؛ نبود مقدار نباید «عضو دامنه نیست» حساب شود
+const flagOrNull = (value: unknown) => (value === true || value === 1 ? 1 : value === false || value === 0 ? 0 : null);
 
 type AdIdentity = { firstName: string; lastName: string; personnelId: string };
 
@@ -105,9 +113,9 @@ export async function POST(req: Request) {
     const hardwareValues = hw
       ? [
           textOrNull(hw.manufacturer), textOrNull(hw.model), textOrNull(hw.serial, 100),
-          textOrNull(hw.biosVersion, 100), textOrNull(hw.lastBoot, 40),
+          textOrNull(hw.biosVersion, 100), isoOrNull(hw.lastBoot),
           numberOrNull(hw.diskTotalGb), numberOrNull(hw.diskFreeGb),
-          textOrNull(hw.domain, 100), hw.partOfDomain === true || hw.partOfDomain === 1 ? 1 : 0
+          textOrNull(hw.domain, 100), flagOrNull(hw.partOfDomain)
         ]
       : [null, null, null, null, null, null, null, null, null];
 
@@ -141,66 +149,13 @@ export async function POST(req: Request) {
       );
     }
 
-    const hosts = Array.isArray(body.networkHosts) ? body.networkHosts : [];
-
-    for (const h of hosts.slice(0, 8192)) {
-      if (!h || !h.ip) continue;
-
-      const rawHostLatency = Number(h.latencyMs);
-      const hostLatencyMs = Number.isFinite(rawHostLatency)
-        ? Math.max(0, Math.round(rawHostLatency))
-        : null;
-
-      await run(
-        "INSERT INTO network_hosts (agent_id,ip,hostname,mac,adapter,subnet,method,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,adapter=CASE WHEN excluded.adapter<>'' THEN excluded.adapter ELSE network_hosts.adapter END,subnet=CASE WHEN excluded.subnet<>'' THEN excluded.subnet ELSE network_hosts.subnet END,method=excluded.method,device_type=CASE WHEN excluded.device_type<>'' AND excluded.device_type<>'unknown' THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=excluded.reachable,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen",
-        [
-          agentId,
-          String(h.ip),
-          String(h.hostname || ""),
-          String(h.mac || ""),
-          String(h.adapter || ""),
-          String(h.subnet || ""),
-          String(h.method || "icmp"),
-          String(h.deviceType || "unknown"),
-          JSON.stringify(Array.isArray(h.services) ? h.services : []),
-          hostLatencyMs,
-          h.reachable ? 1 : 0,
-          now,
-          now,
-          now
-        ]
-      );
-    }
-
-    const observedRanges = hosts
-      .map((h: any) => h && h.subnet ? String(h.subnet) : "")
-      .filter(Boolean);
-
-    const declaredRanges = inputNetworkRanges(body.networkRanges);
-    const serverRanges = configuredNetworkRanges().map((range) => range.subnet);
-    const allRanges = Array.from(new Set([...observedRanges, ...declaredRanges, ...serverRanges]));
-
-    for (const subnet of allRanges) {
-      const source =
-        serverRanges.includes(subnet) || declaredRanges.includes(subnet)
-          ? "configured"
-          : "observed";
-
-      await run(
-        "INSERT INTO network_ranges(agent_id,subnet,source,first_seen,last_seen) VALUES(?,?,?,?,?) ON CONFLICT(agent_id,subnet) DO UPDATE SET last_seen=excluded.last_seen,source=CASE WHEN network_ranges.source='configured' THEN 'configured' ELSE excluded.source END",
-        [agentId, subnet, source, now, now]
-      );
-    }
-
     pruneHeartbeats();
 
     return NextResponse.json({
       ok: true,
       serverTime: now,
       heartbeatSeconds: heartbeatIntervalSeconds(),
-      agentKey: existing.length ? undefined : apiKey,
-      receivedHosts: hosts.length,
-      knownRanges: allRanges.length
+      agentKey: existing.length ? undefined : apiKey
     });
   } catch (error) {
     console.error("heartbeat failed", error);

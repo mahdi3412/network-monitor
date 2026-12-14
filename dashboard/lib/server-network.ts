@@ -29,21 +29,35 @@ function normalize(ip: string, prefix: number) {
   return intToIpv4((ipv4ToInt(ip) & mask) >>> 0) + "/" + prefix;
 }
 
-export async function detectServerIpv4Ranges(): Promise<string[]> {
-  const values = new Set<string>();
+// کارت‌های مجازی/VPN (Hyper-V، WSL، VMware، Docker، ...) هیچ‌وقت هدف اسکن نیستند
+const VIRTUAL_NAME = /vethernet|vmware|virtualbox|vbox|hyper-v|loopback|hamachi|tap-|tailscale|wireguard|zerotier|docker|wsl|bluetooth|npcap/i;
+const VIRTUAL_OUI = ["00:50:56", "00:0c:29", "00:05:69", "00:15:5d", "08:00:27", "0a:00:27"];
 
-  for (const item of Object.values(os.networkInterfaces())) {
-    for (const iface of item || []) {
-      if (iface.family === "IPv4" && !iface.internal && iface.address && iface.netmask) {
-        const prefix = maskToPrefix(iface.netmask);
-        if (prefix != null && prefix >= 16 && prefix < 31) {
-          const subnet = normalize(iface.address, prefix);
-          if (subnet) values.add(subnet);
-        }
+function isVirtualInterface(name: string, mac: string | undefined) {
+  const lower = String(mac || "").toLowerCase();
+  return VIRTUAL_NAME.test(name) || VIRTUAL_OUI.some((prefix) => lower.startsWith(prefix));
+}
+
+// زیرشبکه‌ای که خود سرور مستقیماً در آن است (کارت‌های فیزیکی، بدون link-local)
+function detectOnLink(): string[] {
+  const values = new Set<string>();
+  for (const [name, items] of Object.entries(os.networkInterfaces())) {
+    for (const iface of items || []) {
+      if (iface.family !== "IPv4" || iface.internal || !iface.address || !iface.netmask) continue;
+      if (iface.address.startsWith("169.254.") || isVirtualInterface(name, iface.mac)) continue;
+      const prefix = maskToPrefix(iface.netmask);
+      if (prefix != null && prefix >= 8 && prefix <= 30) {
+        const subnet = normalize(iface.address, prefix);
+        if (subnet) values.add(subnet);
       }
     }
   }
+  return Array.from(values);
+}
 
+// زیرشبکه‌هایی که فقط از طریق یک gateway در جدول مسیریابی هستند (اسکن‌شان پیش‌فرض خاموش است)
+async function detectRouted(): Promise<string[]> {
+  const values = new Set<string>();
   try {
     if (process.platform === "win32") {
       const { stdout } = await execFileAsync("route", ["print", "-4"], { windowsHide: true, timeout: 3000 });
@@ -58,17 +72,37 @@ export async function detectServerIpv4Ranges(): Promise<string[]> {
     } else {
       const { stdout } = await execFileAsync("ip", ["-4", "route"], { timeout: 3000 });
       for (const line of String(stdout || "").split(/\r?\n/)) {
+        if (!/\svia\s/.test(line)) continue;
         const m = line.trim().match(/^(\d+\.\d+\.\d+\.\d+\/\d+)\b/);
         if (!m) continue;
         const [ip, prefixText] = m[1].split("/");
         const prefix = Number(prefixText);
-        if (prefix >= 1 && prefix <= 30) {
+        if (prefix >= 16 && prefix <= 30) {
           const subnet = normalize(ip, prefix);
           if (subnet) values.add(subnet);
         }
       }
     }
   } catch {}
+  return Array.from(values);
+}
 
-  return Array.from(values).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const byAddress = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+// دیده‌بانی محدوده‌ها چند بار در دقیقه صدا زده می‌شود (صفحه هر ۱۰ ثانیه)؛ نتیجه ۶۰ ثانیه کش می‌شود
+let cached: { at: number; onLink: string[]; routed: string[] } | null = null;
+
+export async function detectServerRanges(): Promise<{ onLink: string[]; routed: string[] }> {
+  if (!cached || Date.now() - cached.at > 60_000) {
+    const onLink = detectOnLink();
+    const routed = (await detectRouted()).filter((subnet) => !onLink.includes(subnet));
+    cached = { at: Date.now(), onLink: onLink.sort(byAddress), routed: routed.sort(byAddress) };
+  }
+  return { onLink: cached.onLink, routed: cached.routed };
+}
+
+// برای فهرست محدوده‌ها در داشبورد: شبکه خود سرور + شبکه‌های پشت مسیریاب
+export async function detectServerIpv4Ranges(): Promise<string[]> {
+  const { onLink, routed } = await detectServerRanges();
+  return [...onLink, ...routed].sort(byAddress);
 }

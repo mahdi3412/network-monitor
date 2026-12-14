@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
-import { scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
+import { planServerScan, scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+// وضعیت اسکن + برنامه اسکن بعدی (کدام محدوده‌ها، با چه پروفایلی، چه چیزهایی رد شده‌اند).
+// این درخواست هیچ بسته‌ای به شبکه نمی‌فرستد.
 export async function GET() {
-  return NextResponse.json(serverScanStatus(), {
+  const plan = await planServerScan().catch(() => null);
+  return NextResponse.json({ ...serverScanStatus(), plan }, {
     headers: { "Cache-Control": "no-store" }
   });
 }
