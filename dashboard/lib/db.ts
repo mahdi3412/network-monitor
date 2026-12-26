@@ -8,62 +8,63 @@ fs.mkdirSync(dataDir, { recursive: true });
 const db = new sqlite3.Database(path.join(dataDir, "network-monitor.db"));
 // در نوشتن هم‌زمان heartbeat ایجنت‌ها به‌جای خطای SQLITE_BUSY تا ۵ ثانیه صبر کن
 db.configure("busyTimeout", 5000);
-let initialized = false;
+// Serialize operations so a transaction cannot interleave with another request.
+let dbQueue: Promise<unknown> = Promise.resolve();
+let initialization: Promise<void> | null = null;
+
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const current = dbQueue.then(operation, operation);
+  dbQueue = current.then(() => undefined, () => undefined);
+  return current;
+}
+
+function rawAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (error, rows) => error ? reject(error) : resolve(rows as T[]));
+  });
+}
+
+function rawRun(sql: string, params: any[] = []): Promise<void> {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, (error) => error ? reject(error) : resolve());
+  });
+}
 
 export function all<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (e, rows) => {
-      if (e) reject(e);
-      else resolve(rows as T[]);
-    });
-  });
+  return enqueue(() => rawAll<T>(sql, params));
 }
 
 export function run(sql: string, params: any[] = []): Promise<void> {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, (e) => {
-      if (e) reject(e);
-      else resolve();
-    });
-  });
+  return enqueue(() => rawRun(sql, params));
 }
 
 export function transaction(statements: Array<{ sql: string; params?: any[] }>): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const execute = (index: number) => {
-      if (index >= statements.length) {
-        db.run("COMMIT", (commitError) => commitError ? reject(commitError) : resolve());
-        return;
+  return enqueue(async () => {
+    await rawRun("BEGIN IMMEDIATE");
+    try {
+      for (const statement of statements) {
+        await rawRun(statement.sql, statement.params || []);
       }
-      const statement = statements[index];
-      db.run(statement.sql, statement.params || [], (error) => {
-        if (error) {
-          db.run("ROLLBACK", () => reject(error));
-          return;
-        }
-        execute(index + 1);
-      });
-    };
-
-    db.run("BEGIN TRANSACTION", (beginError) => {
-      if (beginError) reject(beginError);
-      else execute(0);
-    });
+      await rawRun("COMMIT");
+    } catch (error) {
+      await rawRun("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
   });
 }
 
 export function runWithId(sql: string, params: any[] = []): Promise<number> {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function (e) {
-      if (e) reject(e);
+  return enqueue(() => new Promise((resolve, reject) => {
+    db.run(sql, params, function (error) {
+      if (error) reject(error);
       else resolve(this.lastID);
     });
-  });
+  }));
 }
 
-export async function initDb(): Promise<void> {
-  if (initialized) return;
-
+export function initDb(): Promise<void> {
+  if (initialization) return initialization;
+  initialization = (async () => {
   // WAL: خواندن داشبورد، نوشتن heartbeat را قفل نمی‌کند (برای ۱۰۰۰ کلاینت لازم است)
   await all("PRAGMA journal_mode=WAL");
   await run("PRAGMA synchronous=NORMAL");
@@ -258,5 +259,10 @@ export async function initDb(): Promise<void> {
   // heartbeat با lower(username)=lower(?) جستجو می‌کند؛ ایندکس معمولی روی username استفاده نمی‌شود
   await run("CREATE INDEX IF NOT EXISTS idx_directory_users_username_lower ON directory_users(lower(username))");
 
-  initialized = true;
+  })();
+  initialization = initialization.catch((error) => {
+    initialization = null;
+    throw error;
+  });
+  return initialization;
 }
