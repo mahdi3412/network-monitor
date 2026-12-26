@@ -49,7 +49,7 @@ if (Test-Path $envFile) {
 $lines += "PORT=$Port"
 [IO.File]::WriteAllLines($envFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
 # Protect credentials stored in the environment file from ordinary local users.
-& icacls $envFile /inheritance:r /grant:r "SYSTEM:F" "Administrators:F" | Out-Null
+& icacls $envFile /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not restrict dashboard\.env.local permissions." }
 
 # 2) Warn when admin credentials are missing, left at placeholders, or too weak.
