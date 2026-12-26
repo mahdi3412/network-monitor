@@ -72,8 +72,9 @@ try {
     Log "Created a new agent-id."
   }
 
-  # 5) Start automatically at every user logon, inside that user's session (so the username is correct)
-  $action = New-ScheduledTaskAction -Execute $installedExe -Argument "--hidden"
+  # 5) Start visibly at every user logon, inside that user's session (so the username is correct)
+  # The Agent window is intentionally shown to the signed-in user.
+  $action = New-ScheduledTaskAction -Execute $installedExe
   $trigger = New-ScheduledTaskTrigger -AtLogOn
   $principal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\Users" -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
