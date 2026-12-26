@@ -58,7 +58,7 @@ type NetworkHost = {
   ad_managed_by?: string;
   ad_computer_dn?: string;
   ad_matched?: number;
-  ad_match_type?: "hostname" | "dns" | "dns-short" | null;
+  ad_match_type?: "hostname" | "dns" | "dns-short" | "ip" | null;
   status: "online" | "recent" | "offline";
 };
 
