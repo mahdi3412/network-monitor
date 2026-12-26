@@ -20,6 +20,11 @@ export async function register() {
   const { scanConfig } = await import("./lib/scan-config");
   const scan = scanConfig();
   const port = Number(process.env.PORT || 3000);
+  const adminUser = process.env.ADMIN_USERNAME || "";
+  const adminPassword = process.env.ADMIN_PASSWORD || "";
+  const adminHeaders = adminUser && adminPassword
+    ? { authorization: `Basic ${Buffer.from(`${adminUser}:${adminPassword}`).toString("base64")}` }
+    : {};
 
   // اسکن خودکار شبکه فقط وقتی صریحاً روشن شده باشد اجرا می‌شود (NETWORK_SCAN_ENABLED=true).
   // اسکن دستی از داشبورد همیشه ممکن است. اولین اسکن خودکار یک دقیقه بعد از بالا آمدن سرور شروع می‌شود.
@@ -28,6 +33,7 @@ export async function register() {
       try {
         await fetch(`http://127.0.0.1:${port}/api/network-scan`, {
           method: "POST",
+          headers: adminHeaders,
           cache: "no-store"
         });
       } catch (error) {
@@ -54,7 +60,7 @@ export async function register() {
         for (const action of actions) {
           const response = await fetch(`http://127.0.0.1:${port}/api/directory`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", ...adminHeaders },
             body: JSON.stringify({ action }),
             cache: "no-store"
           });
