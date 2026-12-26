@@ -60,25 +60,25 @@ if (-not $adminUser -or $adminUser -eq "change-this-admin" -or $adminUser.Contai
 }
 
 # 3) Server task: start at boot, restart on failure, run as SYSTEM
-$serverAction = New-ScheduledTaskAction -Execute $node -Argument "\`"$nextBin\`" start dashboard -p $Port" -WorkingDirectory $ProjectDir
+$serverAction = New-ScheduledTaskAction -Execute $node -Argument "`"$nextBin`" start dashboard -p $Port" -WorkingDirectory $ProjectDir
 $serverTrigger = New-ScheduledTaskTrigger -AtStartup
 $serverPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-$serverSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries \`
-  -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew \`
+$serverSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+  -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
   -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName $ServerTaskName -Action $serverAction -Trigger $serverTrigger \`
+Register-ScheduledTask -TaskName $ServerTaskName -Action $serverAction -Trigger $serverTrigger `
   -Principal $serverPrincipal -Settings $serverSettings -Force | Out-Null
 
 # 4) Daily backup task
-$backupAction = New-ScheduledTaskAction -Execute $node -Argument "\`"dashboard\scripts\backup.mjs\`"" -WorkingDirectory $ProjectDir
+$backupAction = New-ScheduledTaskAction -Execute $node -Argument "`"dashboard\scripts\backup.mjs`"" -WorkingDirectory $ProjectDir
 $backupTrigger = New-ScheduledTaskTrigger -Daily -At $BackupTime
-Register-ScheduledTask -TaskName $BackupTaskName -Action $backupAction -Trigger $backupTrigger \`
+Register-ScheduledTask -TaskName $BackupTaskName -Action $backupAction -Trigger $backupTrigger `
   -Principal $serverPrincipal -Force | Out-Null
 
 # 5) Firewall rule (replace if it already exists)
 $ruleName = "Network Monitor (TCP $Port)"
 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $Port \`
+New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $Port `
   -Action Allow -Profile Domain,Private -RemoteAddress $RemoteAddress | Out-Null
 
 Start-ScheduledTask -TaskName $ServerTaskName
