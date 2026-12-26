@@ -20,6 +20,20 @@ export function middleware(request: NextRequest) {
     });
   }
 
+  // Reject cross-origin browser writes to avoid Basic-Auth CSRF.
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+    const origin = request.headers.get("origin");
+    if (origin) {
+      try {
+        if (new URL(origin).host !== request.nextUrl.host) {
+          return new NextResponse("Cross-origin request blocked.", { status: 403 });
+        }
+      } catch {
+        return new NextResponse("Invalid request origin.", { status: 403 });
+      }
+    }
+  }
+
   const expected = basicToken(username, password);
   const supplied = request.headers.get("authorization") || "";
   if (supplied !== expected) {
