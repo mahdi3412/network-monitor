@@ -32,12 +32,12 @@ npm run build:agent
 3. در Script Parameters بنویسید:
 
 ```
--ServerUrl http://monitor.example.local:3000 -SourcePath \\fileserver\apps\NetworkMonitorAgent -EnrollmentToken <shared-enrollment-token>
+-ServerUrl http://monitor.example.local:3000 -SourcePath \\fileserver\apps\NetworkMonitorAgent -EnrollmentToken "YOUR_64_CHARACTER_RANDOM_TOKEN"
 ```
 
 با هر بوت، اسکریپت نسخه نصب‌شده را با نسخه روی share مقایسه می‌کند و فقط در صورت تفاوت به‌روزرسانی می‌کند. برای انتشار نسخه جدید کافی است محتوای share را عوض کنید.
 
-اگر در سرور `AGENT_ENROLLMENT_TOKEN` تنظیم شده، باید همان مقدار را با `-EnrollmentToken` ارسال کنید؛ ثبت اولیه بدون آن رد می‌شود. این توکن فقط برای Agentهای جدید لازم است و Agentهای ثبت‌شده با کلید اختصاصی خودشان ادامه می‌دهند.
+اگر در سرور `AGENT_ENROLLMENT_TOKEN` تنظیم شده، باید همان مقدار را با `-EnrollmentToken` ارسال کنید؛ ثبت اولیه بدون آن رد می‌شود. برای ساخت یک مقدار تصادفی ۶۴ نویسه‌ای در PowerShell می‌توانید از `[guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")` استفاده کنید. این توکن فقط برای Agentهای جدید لازم است و Agentهای ثبت‌شده با کلید اختصاصی خودشان ادامه می‌دهند. این توکن فقط برای Agentهای جدید لازم است و Agentهای ثبت‌شده با کلید اختصاصی خودشان ادامه می‌دهند.
 
 برای SCCM/Intune همان اسکریپت را با همین پارامترها (با دسترسی SYSTEM) اجرا کنید.
 
