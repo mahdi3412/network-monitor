@@ -19,7 +19,7 @@ param(
   [string]$ProjectDir = (Split-Path -Parent $PSScriptRoot),
   [int]$Port = 3000,
   # Firewall scope: client subnets and admin addresses allowed to reach the server. Default: any.
-  [string[]]$RemoteAddress = @("Any"),
+  [string[]]$RemoteAddress = @("LocalSubnet"),
   [string]$BackupTime = "02:00",
   [string]$ServerTaskName = "NetworkMonitorServer",
   [string]$BackupTaskName = "NetworkMonitorBackup"
@@ -45,6 +45,12 @@ $lines = @()
 if (Test-Path $envFile) { $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^\s*PORT=' }) }
 $lines += "PORT=$Port"
 [IO.File]::WriteAllLines($envFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
+
+# 2) Warn if admin credentials are missing; middleware intentionally fails closed until configured.
+$envText = if (Test-Path $envFile) { Get-Content $envFile -Raw } else { "" }
+if ($envText -notmatch '(?m)^ADMIN_USERNAME=\S+' -or $envText -notmatch '(?m)^ADMIN_PASSWORD=\S+') {
+  Write-Warning "Set ADMIN_USERNAME and ADMIN_PASSWORD in dashboard\.env.local before exposing the dashboard. Requests will receive HTTP 503 until both are configured."
+}
 
 # 2) Server task: start at boot, restart on failure, run as SYSTEM
 $serverAction = New-ScheduledTaskAction -Execute $node -Argument "`"$nextBin`" start dashboard -p $Port" -WorkingDirectory $ProjectDir
