@@ -70,7 +70,8 @@ let runtime = {
   lastError: "",
   lastLatencyMs: null,
   nextHeartbeat: null,
-  serverIntervalSeconds: null
+  serverIntervalSeconds: null,
+  adIdentity: null
 };
 
 /* ---------- ذخیره‌سازی محلی ---------- */
@@ -315,6 +316,14 @@ async function heartbeat() {
     }
     const data = await response.json();
     if (data.agentKey) saveKey(data.agentKey);
+    // هویت پرسنلی از AD توسط سرور resolve می‌شود؛ Agent فقط آن را برای نمایش دریافت می‌کند.
+    if (data.identity && typeof data.identity === "object") {
+      runtime.adIdentity = {
+        firstName: String(data.identity.firstName || ""),
+        lastName: String(data.identity.lastName || ""),
+        personnelId: String(data.identity.personnelId || "")
+      };
+    }
     // فاصله heartbeat را سرور تعیین می‌کند (برای کنترل مرکزی بار در ۱۰۰۰ کلاینت)
     const serverInterval = Number(data.heartbeatSeconds);
     if (Number.isFinite(serverInterval) && serverInterval > 0) {
