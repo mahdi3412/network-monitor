@@ -50,7 +50,8 @@ function readJsonFile(file) {
 // سرور آن‌ها را بر اساس username کاربر لاگین‌شده از Active Directory پیدا می‌کند.
 const defaults = {
   serverUrl: "http://localhost:3000",
-  heartbeatSeconds: 60
+  heartbeatSeconds: 60,
+  enrollmentToken: ""
 };
 
 let mainWindow = null;
@@ -305,7 +306,11 @@ async function heartbeat() {
     if (Date.now() >= hardwareNextAt) loadHardware().catch(() => {});
     const response = await fetch(String(c.serverUrl).replace(/\/$/, "") + "/api/heartbeat", {
       method: "POST",
-      headers: { "content-type": "application/json", ...(getKey() ? { "x-agent-key": getKey() } : {}) },
+      headers: {
+        "content-type": "application/json",
+        ...(getKey() ? { "x-agent-key": getKey() } : {}),
+        ...(c.enrollmentToken ? { "x-agent-enrollment-token": String(c.enrollmentToken) } : {})
+      },
       body: JSON.stringify({ ...collect(), latencyMs: runtime.lastLatencyMs }),
       signal: AbortSignal.timeout(15000)
     });

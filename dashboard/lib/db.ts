@@ -8,67 +8,68 @@ fs.mkdirSync(dataDir, { recursive: true });
 const db = new sqlite3.Database(path.join(dataDir, "network-monitor.db"));
 // در نوشتن هم‌زمان heartbeat ایجنت‌ها به‌جای خطای SQLITE_BUSY تا ۵ ثانیه صبر کن
 db.configure("busyTimeout", 5000);
-let initialized = false;
+// Serialize operations so a transaction cannot interleave with another request.
+let dbQueue: Promise<unknown> = Promise.resolve();
+let initialization: Promise<void> | null = null;
+
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const current = dbQueue.then(operation, operation);
+  dbQueue = current.then(() => undefined, () => undefined);
+  return current;
+}
+
+function rawAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (error, rows) => error ? reject(error) : resolve(rows as T[]));
+  });
+}
+
+function rawRun(sql: string, params: any[] = []): Promise<void> {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, (error) => error ? reject(error) : resolve());
+  });
+}
 
 export function all<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (e, rows) => {
-      if (e) reject(e);
-      else resolve(rows as T[]);
-    });
-  });
+  return initDb().then(() => enqueue(() => rawAll<T>(sql, params)));
 }
 
 export function run(sql: string, params: any[] = []): Promise<void> {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, (e) => {
-      if (e) reject(e);
-      else resolve();
-    });
-  });
+  return initDb().then(() => enqueue(() => rawRun(sql, params)));
 }
 
 export function transaction(statements: Array<{ sql: string; params?: any[] }>): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const execute = (index: number) => {
-      if (index >= statements.length) {
-        db.run("COMMIT", (commitError) => commitError ? reject(commitError) : resolve());
-        return;
+  return initDb().then(() => enqueue(async () => {
+    await rawRun("BEGIN IMMEDIATE");
+    try {
+      for (const statement of statements) {
+        await rawRun(statement.sql, statement.params || []);
       }
-      const statement = statements[index];
-      db.run(statement.sql, statement.params || [], (error) => {
-        if (error) {
-          db.run("ROLLBACK", () => reject(error));
-          return;
-        }
-        execute(index + 1);
-      });
-    };
-
-    db.run("BEGIN TRANSACTION", (beginError) => {
-      if (beginError) reject(beginError);
-      else execute(0);
-    });
-  });
+      await rawRun("COMMIT");
+    } catch (error) {
+      await rawRun("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
+  }));
 }
 
 export function runWithId(sql: string, params: any[] = []): Promise<number> {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function (e) {
-      if (e) reject(e);
+  return initDb().then(() => enqueue(() => new Promise((resolve, reject) => {
+    db.run(sql, params, function (error) {
+      if (error) reject(error);
       else resolve(this.lastID);
     });
-  });
+  })));
 }
 
-export async function initDb(): Promise<void> {
-  if (initialized) return;
-
+export function initDb(): Promise<void> {
+  if (initialization) return initialization;
+  initialization = enqueue(async () => {
   // WAL: خواندن داشبورد، نوشتن heartbeat را قفل نمی‌کند (برای ۱۰۰۰ کلاینت لازم است)
-  await all("PRAGMA journal_mode=WAL");
-  await run("PRAGMA synchronous=NORMAL");
+  await rawAll("PRAGMA journal_mode=WAL");
+  await rawRun("PRAGMA synchronous=NORMAL");
 
-  await run(`CREATE TABLE IF NOT EXISTS clients (
+  await rawRun(`CREATE TABLE IF NOT EXISTS clients (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT UNIQUE NOT NULL,
     ip TEXT,
@@ -91,7 +92,7 @@ export async function initDb(): Promise<void> {
     api_key_hash TEXT
   )`);
 
-  await run(`CREATE TABLE IF NOT EXISTS heartbeats (
+  await rawRun(`CREATE TABLE IF NOT EXISTS heartbeats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL,
     ip TEXT,
@@ -101,7 +102,7 @@ export async function initDb(): Promise<void> {
     latency_ms INTEGER
   )`);
 
-  await run(`CREATE TABLE IF NOT EXISTS network_scan_runs (
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_scan_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL,
     finished_at TEXT,
@@ -112,7 +113,7 @@ export async function initDb(): Promise<void> {
     error TEXT
   )`);
 
-  await run(`CREATE TABLE IF NOT EXISTS network_ranges (
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_ranges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL,
     subnet TEXT NOT NULL,
@@ -122,7 +123,7 @@ export async function initDb(): Promise<void> {
     UNIQUE(agent_id, subnet)
   )`);
 
-  await run(`CREATE TABLE IF NOT EXISTS network_hosts (
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_hosts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL,
     ip TEXT NOT NULL,
@@ -143,7 +144,7 @@ export async function initDb(): Promise<void> {
     UNIQUE(agent_id, ip)
   )`);
 
-  await run(`CREATE TABLE IF NOT EXISTS directory_computers (
+  await rawRun(`CREATE TABLE IF NOT EXISTS directory_computers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
     dns_host_name TEXT,
@@ -156,7 +157,7 @@ export async function initDb(): Promise<void> {
     last_sync TEXT NOT NULL
   )`);
 
-  await run(`CREATE TABLE IF NOT EXISTS directory_users (
+  await rawRun(`CREATE TABLE IF NOT EXISTS directory_users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     personnel_id TEXT UNIQUE NOT NULL,
     username TEXT,
@@ -173,7 +174,7 @@ export async function initDb(): Promise<void> {
 
   const clients = await all<any>("PRAGMA table_info(clients)");
   if (!clients.some((column) => column.name === "api_key_hash")) {
-    await run("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
+    await rawRun("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
   }
 
   // ستون‌های مشخصات سخت‌افزار (ارسالی از Agent)
@@ -190,73 +191,78 @@ export async function initDb(): Promise<void> {
   ];
   for (const [name, type] of hardwareColumns) {
     if (!clients.some((column) => column.name === name)) {
-      await run(`ALTER TABLE clients ADD COLUMN ${name} ${type}`);
+      await rawRun(`ALTER TABLE clients ADD COLUMN ${name} ${type}`);
     }
   }
 
   const heartbeats = await all<any>("PRAGMA table_info(heartbeats)");
   if (!heartbeats.some((column) => column.name === "latency_ms")) {
-    await run("ALTER TABLE heartbeats ADD COLUMN latency_ms INTEGER");
+    await rawRun("ALTER TABLE heartbeats ADD COLUMN latency_ms INTEGER");
   }
 
   const directoryComputers = await all<any>("PRAGMA table_info(directory_computers)");
   if (!directoryComputers.some((column) => column.name === "ipv4_address")) {
-    await run("ALTER TABLE directory_computers ADD COLUMN ipv4_address TEXT");
+    await rawRun("ALTER TABLE directory_computers ADD COLUMN ipv4_address TEXT");
   }
 
   const networkHosts = await all<any>("PRAGMA table_info(network_hosts)");
   const additions: Promise<void>[] = [];
 
   if (!networkHosts.some((column) => column.name === "username")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN username TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN username TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "mac")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN mac TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN mac TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "adapter")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN adapter TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN adapter TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "subnet")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN subnet TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN subnet TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "method")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN method TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN method TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "identity_diagnostics")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN identity_diagnostics TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN identity_diagnostics TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "device_type")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN device_type TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN device_type TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "services")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN services TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN services TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "first_seen")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN first_seen TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN first_seen TEXT"));
   }
   if (!networkHosts.some((column) => column.name === "last_seen")) {
-    additions.push(run("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT"));
+    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT"));
   }
 
   await Promise.all(additions);
-  await run("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
-  await run("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
-  await run("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
-  await run("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
-  await run("CREATE INDEX IF NOT EXISTS idx_network_ranges_last_seen ON network_ranges(last_seen)");
-  await run("CREATE INDEX IF NOT EXISTS idx_directory_users_username ON directory_users(username)");
-  await run("CREATE INDEX IF NOT EXISTS idx_directory_computers_dns ON directory_computers(dns_host_name)");
+  await rawRun("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_ranges_last_seen ON network_ranges(last_seen)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username ON directory_users(username)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_computers_dns ON directory_computers(dns_host_name)");
 
   // ایندکس‌های لازم برای ۱۰۰۰ کلاینت
-  await run("CREATE INDEX IF NOT EXISTS idx_heartbeats_received_at ON heartbeats(received_at)");
-  await run("CREATE INDEX IF NOT EXISTS idx_heartbeats_agent_received ON heartbeats(agent_id,received_at DESC)");
-  await run("CREATE INDEX IF NOT EXISTS idx_clients_last_seen ON clients(last_seen)");
-  await run("CREATE INDEX IF NOT EXISTS idx_clients_ip ON clients(ip)");
-  await run("CREATE INDEX IF NOT EXISTS idx_clients_mac ON clients(mac)");
-  await run("CREATE INDEX IF NOT EXISTS idx_clients_hostname ON clients(hostname)");
-  await run("CREATE INDEX IF NOT EXISTS idx_clients_personnel ON clients(personnel_id)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_heartbeats_received_at ON heartbeats(received_at)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_heartbeats_agent_received ON heartbeats(agent_id,received_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_last_seen ON clients(last_seen)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_ip ON clients(ip)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_mac ON clients(mac)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_hostname ON clients(hostname)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_personnel ON clients(personnel_id)");
   // heartbeat با lower(username)=lower(?) جستجو می‌کند؛ ایندکس معمولی روی username استفاده نمی‌شود
-  await run("CREATE INDEX IF NOT EXISTS idx_directory_users_username_lower ON directory_users(lower(username))");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username_lower ON directory_users(lower(username))");
 
-  initialized = true;
+  });
+  initialization = initialization.catch((error) => {
+    initialization = null;
+    throw error;
+  });
+  return initialization;
 }

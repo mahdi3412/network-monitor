@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { planServerScan, scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
+import { cancelServerScan, planServerScan, scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,4 +24,16 @@ export async function POST() {
     console.error("manual server scan failed", error);
     return NextResponse.json({ ok: false, error: "server scan failed" }, { status: 500 });
   }
+}
+
+export async function DELETE() {
+  const accepted = cancelServerScan();
+  return NextResponse.json({
+    ok: accepted,
+    requested: accepted,
+    ...serverScanStatus()
+  }, {
+    status: accepted ? 202 : 409,
+    headers: { "Cache-Control": "no-store" }
+  });
 }

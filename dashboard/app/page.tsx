@@ -253,6 +253,17 @@ export default function Home() {
     }
   }
 
+  async function cancelNetworkScan() {
+    try {
+      const response = await fetch("/api/network-scan", { method: "DELETE", cache: "no-store" });
+      const data = await response.json();
+      setRangeMessage(data?.requested ? "درخواست توقف ثبت شد؛ کارهای در حال اجرا تمام می‌شوند و سپس اسکن متوقف می‌شود." : "اسکن فعالی برای توقف وجود ندارد.");
+      await load();
+    } catch {
+      setRangeMessage("ارسال درخواست توقف اسکن ناموفق بود.");
+    }
+  }
+
   async function testActiveDirectory() {
     setAdTesting(true);
     setAdMessage("");
@@ -462,9 +473,10 @@ export default function Home() {
                 dir="ltr"
               />
               <div className="range-actions">
-                <button className="refresh" onClick={saveRanges} disabled={savingRanges}>
+                <button className="refresh" onClick={saveRanges} disabled={savingRanges || scanning}>
                   {savingRanges ? "در حال ذخیره و اسکن..." : "ذخیره رنج‌ها و شروع اسکن"}
                 </button>
+                {scanning && <button className="refresh" onClick={cancelNetworkScan}>توقف اسکن</button>}
                 <span className="muted">{configuredRangeCount} رنج تنظیم‌شده · {scanning ? "اسکن در حال انجام است" : "اسکن متوقف است"}</span>
               </div>
               {rangeMessage && <p className="range-message">{rangeMessage}</p>}

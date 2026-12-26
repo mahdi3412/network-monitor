@@ -14,7 +14,8 @@ param(
   # Folder containing the build output (the contents of client\dist\win-unpacked)
   [Parameter(Mandatory = $true)][string]$SourcePath,
   [string]$InstallDir = (Join-Path $env:ProgramFiles "NetworkMonitorAgent"),
-  [string]$TaskName = "NetworkMonitorAgent"
+  [string]$TaskName = "NetworkMonitorAgent",
+  [string]$EnrollmentToken = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +34,9 @@ try {
   $identity = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
   if (-not $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "This script must run as Administrator (or SYSTEM when used from a GPO)."
+  }
+  if ($EnrollmentToken -and $EnrollmentToken.Length -lt 32) {
+    throw "EnrollmentToken must contain at least 32 characters."
   }
 
   $sourceExe = Join-Path $SourcePath $exeName
@@ -60,7 +64,7 @@ try {
   # 3) Machine-wide config (no BOM). This server URL overrides any per-user setting.
   #    The file is made read-only for normal users so only admins/SYSTEM can change the server URL.
   $configFile = Join-Path $dataDir "config.json"
-  $config = @{ serverUrl = $ServerUrl.TrimEnd("/") } | ConvertTo-Json
+  $config = @{ serverUrl = $ServerUrl.TrimEnd("/"); enrollmentToken = $EnrollmentToken } | ConvertTo-Json
   [IO.File]::WriteAllText($configFile, $config, $utf8NoBom)
   & icacls $configFile /inheritance:r /grant "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-32-545:(R)" /Q | Out-Null
 

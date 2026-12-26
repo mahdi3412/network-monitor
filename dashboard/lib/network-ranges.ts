@@ -1,4 +1,4 @@
-import { all, initDb, run } from "./db";
+import { all, initDb, transaction } from "./db";
 
 export const SERVER_CONFIG_AGENT_ID = "__server_config__";
 
@@ -64,14 +64,17 @@ export async function saveConfiguredNetworkRanges(ranges: string[]): Promise<str
   const normalized = Array.from(new Set(ranges.map(normalizeCidr).filter((item): item is string => Boolean(item))));
   const now = new Date().toISOString();
 
-  await run("DELETE FROM network_ranges WHERE agent_id=? AND source='configured'", [SERVER_CONFIG_AGENT_ID]);
-
-  for (const subnet of normalized) {
-    await run(
-      "INSERT INTO network_ranges(agent_id,subnet,source,first_seen,last_seen) VALUES(?,?,?,?,?)",
-      [SERVER_CONFIG_AGENT_ID, subnet, "configured", now, now]
-    );
-  }
+  const statements = [
+    {
+      sql: "DELETE FROM network_ranges WHERE agent_id=? AND source='configured'",
+      params: [SERVER_CONFIG_AGENT_ID]
+    },
+    ...normalized.map((subnet) => ({
+      sql: "INSERT INTO network_ranges(agent_id,subnet,source,first_seen,last_seen) VALUES(?,?,?,?,?)",
+      params: [SERVER_CONFIG_AGENT_ID, subnet, "configured", now, now]
+    }))
+  ];
+  await transaction(statements);
 
   return normalized;
 }
