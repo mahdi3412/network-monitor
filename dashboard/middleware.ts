@@ -13,8 +13,8 @@ export function middleware(request: NextRequest) {
 
   const username = process.env.ADMIN_USERNAME || "";
   const password = process.env.ADMIN_PASSWORD || "";
-  if (!username || !password) {
-    return new NextResponse("Network Monitor admin credentials are not configured.", {
+  if (!username || !password || username.includes(":") || username === "change-this-admin" || password.length < 20 || password === "replace-with-a-long-random-password") {
+    return new NextResponse("Network Monitor admin credentials are missing or too weak. Set a unique username and a password with at least 20 characters.", {
       status: 503,
       headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" }
     });
