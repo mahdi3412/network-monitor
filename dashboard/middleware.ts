@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server.js";
 
 function basicToken(username: string, password: string): string {
   const bytes = new TextEncoder().encode(`${username}:${password}`);

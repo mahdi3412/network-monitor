@@ -1,78 +1,142 @@
-function isTrue(value: string | undefined) {
-  return ["1", "true", "yes", "on"].includes(String(value || "").toLowerCase());
+function isTrue(value: string | undefined): boolean {
+  return ["1", "true", "yes", "on"].includes(
+    String(value || "").toLowerCase()
+  );
 }
 
-export async function register() {
+export async function register(): Promise<void> {
+  // فقط در محیط Node.js اجرا شود.
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+
+  // هنگام build هیچ اسکن یا زمان‌بندی پس‌زمینه‌ای اجرا نشود.
   if (process.env.NEXT_PHASE === "phase-production-build") return;
 
   const state = globalThis as typeof globalThis & {
     __networkMonitorServerScanStarted?: boolean;
   };
 
+  // جلوگیری از راه‌اندازی چندباره زمان‌بندها در یک process.
   if (state.__networkMonitorServerScanStarted) return;
   state.__networkMonitorServerScanStarted = true;
 
-  // شبکه ایمنی: کل پروسه سرور هیچ‌وقت بیش از ۱۶ پرسش DNS هم‌زمان نمی‌فرستد
-  const { installDnsLimiter } = await import("./lib/dns-limiter");
-  installDnsLimiter();
+  // محدودکننده DNS باید پیش از شروع کارهای شبکه نصب شود.
+  try {
+    const { installDnsLimiter } = await import("./lib/dns-limiter");
+    installDnsLimiter();
+  } catch (error) {
+    console.error(
+      "[network-monitor] Failed to install DNS limiter; DNS concurrency is not protected:",
+      error
+    );
+  }
 
   const { scanConfig } = await import("./lib/scan-config");
   const scan = scanConfig();
   const port = Number(process.env.PORT || 3000);
+
+  // این هدرها برای عبور درخواست‌های داخلی از middleware احراز هویت لازم‌اند.
   const adminUser = process.env.ADMIN_USERNAME || "";
   const adminPassword = process.env.ADMIN_PASSWORD || "";
-  const adminHeaders = adminUser && adminPassword
-    ? { authorization: `Basic ${Buffer.from(`${adminUser}:${adminPassword}`).toString("base64")}` }
-    : {};
+  const adminHeaders =
+    adminUser && adminPassword
+      ? {
+          authorization: `Basic ${Buffer.from(
+            `${adminUser}:${adminPassword}`
+          ).toString("base64")}`
+        }
+      : {};
 
-  // اسکن خودکار شبکه فقط وقتی صریحاً روشن شده باشد اجرا می‌شود (NETWORK_SCAN_ENABLED=true).
-  // اسکن دستی از داشبورد همیشه ممکن است. اولین اسکن خودکار یک دقیقه بعد از بالا آمدن سرور شروع می‌شود.
+  // اسکن خودکار فقط در صورت فعال بودن صریح تنظیمات اجرا می‌شود.
   if (scan.enabled) {
-    const triggerScan = async () => {
+    console.log("[network-monitor] Automatic network scan is ON");
+
+    const triggerScan = async (): Promise<void> => {
       try {
-        await fetch(`http://127.0.0.1:${port}/api/network-scan`, {
-          method: "POST",
-          headers: adminHeaders,
-          cache: "no-store"
-        });
+        const response = await fetch(
+          `http://127.0.0.1:${port}/api/network-scan`,
+          {
+            method: "POST",
+            headers: adminHeaders,
+            cache: "no-store"
+          }
+        );
+
+        if (!response.ok) {
+          console.error(
+            `[network-monitor] Automatic network scan failed: HTTP ${response.status}`
+          );
+        }
       } catch (error) {
-        console.error("server network discovery trigger failed", error);
+        console.error(
+          "[network-monitor] Automatic network scan trigger failed:",
+          error
+        );
       } finally {
         setTimeout(triggerScan, scan.intervalSeconds * 1000);
       }
     };
 
+    // اولین اسکن یک دقیقه پس از بالا آمدن سرور.
     setTimeout(triggerScan, 60_000);
   } else {
-    console.log("[network-monitor] automatic network scan is OFF (set NETWORK_SCAN_ENABLED=true to enable). Manual scans still work.");
+    console.log(
+      "[network-monitor] Automatic network scan is OFF (set NETWORK_SCAN_ENABLED=true to enable). Manual scans still work."
+    );
   }
 
-  // همگام‌سازی دوره‌ای کاربران (و در صورت تمایل کامپیوترهای) Active Directory.
-  // heartbeat ایجنت‌ها نام و شماره پرسنلی را از همین داده‌ها پیدا می‌کند.
+  // همگام‌سازی دوره‌ای کاربران و در صورت درخواست، کامپیوترهای Active Directory.
   if (isTrue(process.env.AD_ENABLED)) {
     const adIntervalMs =
-      Math.max(10, Number(process.env.AD_SYNC_INTERVAL_MINUTES || 60)) * 60 * 1000;
-    const actions = ["sync-users", ...(isTrue(process.env.AD_SYNC_COMPUTERS) ? ["sync-computers"] : [])];
+      Math.max(10, Number(process.env.AD_SYNC_INTERVAL_MINUTES || 60)) *
+      60 *
+      1000;
 
-    const triggerAdSync = async () => {
+    const actions = [
+      "sync-users",
+      ...(isTrue(process.env.AD_SYNC_COMPUTERS) ? ["sync-computers"] : [])
+    ];
+
+    const triggerAdSync = async (): Promise<void> => {
       try {
         for (const action of actions) {
-          const response = await fetch(`http://127.0.0.1:${port}/api/directory`, {
-            method: "POST",
-            headers: { "content-type": "application/json", ...adminHeaders },
-            body: JSON.stringify({ action }),
-            cache: "no-store"
-          });
-          if (!response.ok) console.error(`AD ${action} failed with HTTP ${response.status}`);
+          const response = await fetch(
+            `http://127.0.0.1:${port}/api/directory`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...adminHeaders
+              },
+              body: JSON.stringify({ action }),
+              cache: "no-store"
+            }
+          );
+
+          if (!response.ok) {
+            console.error(
+              `[network-monitor] AD ${action} failed: HTTP ${response.status}`
+            );
+          } else {
+            console.log(
+              `[network-monitor] AD ${action} completed successfully`
+            );
+          }
         }
       } catch (error) {
-        console.error("AD sync trigger failed", error);
+        console.error(
+          "[network-monitor] Active Directory synchronization failed:",
+          error
+        );
       } finally {
         setTimeout(triggerAdSync, adIntervalMs);
       }
     };
 
-    setTimeout(triggerAdSync, 15000);
+    console.log(
+      `[network-monitor] Active Directory synchronization enabled. Interval: ${adIntervalMs / 60_000} minutes`
+    );
+
+    // اولین همگام‌سازی ۱۵ ثانیه بعد از راه‌اندازی.
+    setTimeout(triggerAdSync, 15_000);
   }
 }
