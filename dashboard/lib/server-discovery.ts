@@ -19,9 +19,12 @@ const SERVER_ID = "__server__";
 const CHUNK = 64;
 
 // وضعیت در globalThis تا با HMR در حالت dev دو اسکن هم‌زمان اجرا نشود
-const state = ((globalThis as any).__networkMonitorScan ??= { scanning: false, startedAt: null }) as {
+const state = ((globalThis as any).__networkMonitorScan ??= {
+  scanning: false, startedAt: null, cancelRequested: false
+}) as {
   scanning: boolean;
   startedAt: string | null;
+  cancelRequested: boolean;
 };
 
 const tcpPorts = [
@@ -296,7 +299,7 @@ export async function planServerScan(): Promise<ScanPlan> {
   return plan;
 }
 
-async function persistRunResult(runId: number, status: "success" | "error", ranges: number, hosts: number, skipped: number, error?: unknown) {
+async function persistRunResult(runId: number, status: "success" | "partial" | "cancelled" | "error", ranges: number, hosts: number, skipped: number, error?: unknown) {
   await run(
     "UPDATE network_scan_runs SET finished_at=?,status=?,scanned_ranges=?,discovered_hosts=?,skipped_ranges=?,error=? WHERE id=?",
     [new Date().toISOString(), status, ranges, hosts, skipped, error instanceof Error ? error.message : error ? String(error) : null, runId]
@@ -372,6 +375,7 @@ export async function scanServerNetworks() {
   }
 
   state.scanning = true;
+  state.cancelRequested = false;
   state.startedAt = new Date().toISOString();
   planCache = null;
   let runId: number | null = null;
@@ -392,9 +396,9 @@ export async function scanServerNetworks() {
       );
     }
 
-    // سقف زمانی: اسکن هرگز بی‌پایان نمی‌ماند
+    // سقف زمانی و توقف دستی: هیچ دسته جدیدی پس از درخواست توقف آغاز نمی‌شود.
     const deadline = Date.now() + cfg.maxMinutes * 60 * 1000;
-    const expired = () => Date.now() > deadline;
+    const expired = () => state.cancelRequested || Date.now() > deadline;
 
     let discoveredHosts = 0;
     let partial = false;
@@ -408,17 +412,39 @@ export async function scanServerNetworks() {
       if (result.partial) partial = true;
     }
 
-    await persistRunResult(runId, "success", plan.ranges.length, discoveredHosts, plan.skipped.length);
-    return { scannedRanges: plan.ranges.length, discoveredHosts, skippedRanges: plan.skipped.length, runId, alreadyRunning: false, partial };
+    const cancelled = state.cancelRequested;
+    const timedOut = Date.now() > deadline;
+    const finalStatus = cancelled ? "cancelled" : partial || timedOut ? "partial" : "success";
+    await persistRunResult(runId, finalStatus, plan.ranges.length, discoveredHosts, plan.skipped.length);
+    return {
+      scannedRanges: plan.ranges.length,
+      discoveredHosts,
+      skippedRanges: plan.skipped.length,
+      runId,
+      alreadyRunning: false,
+      partial: finalStatus !== "success",
+      cancelled
+    };
   } catch (error) {
     if (runId !== null) await persistRunResult(runId, "error", 0, 0, 0, error).catch(() => {});
     console.error("server network discovery failed", error);
     throw error;
   } finally {
     state.scanning = false;
+    state.cancelRequested = false;
   }
 }
 
+export function cancelServerScan() {
+  if (!state.scanning) return false;
+  state.cancelRequested = true;
+  return true;
+}
+
 export function serverScanStatus() {
-  return { scanning: state.scanning, startedAt: state.startedAt };
+  return {
+    scanning: state.scanning,
+    startedAt: state.startedAt,
+    cancelRequested: Boolean(state.cancelRequested)
+  };
 }
