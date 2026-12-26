@@ -155,6 +155,11 @@ export async function POST(req: Request) {
       ok: true,
       serverTime: now,
       heartbeatSeconds: heartbeatIntervalSeconds(),
+      identity: {
+        firstName,
+        lastName,
+        personnelId
+      },
       agentKey: existing.length ? undefined : apiKey
     });
   } catch (error) {
