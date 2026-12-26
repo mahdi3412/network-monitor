@@ -23,7 +23,7 @@ label{display:block;margin:11px 0 5px;color:#9eabc6}input{width:100%;background:
   <div class="actions"><button id="heartbeat" class="secondary">ارسال Heartbeat</button></div>
 </div>
 <div class="box"><strong>اطلاعاتی که ارسال می‌شود</strong><div id="info" class="grid"></div>
-  <p class="note">نام، نام خانوادگی و شماره پرسنلی در ایجنت وارد نمی‌شود؛ سرور آن‌ها را بر اساس نام کاربری ویندوز (حساب Active Directory) پیدا می‌کند.</p></div>
+  <p class="note">نام و شماره پرسنلی از Active Directory دریافت می‌شود. اگر اطلاعات نمایش داده نشد، همگام‌سازی AD و حساب کاربری ویندوز را بررسی کنید.</p></div>
 <div class="box">
   <strong>تنظیمات</strong>
   <label>آدرس سرور</label><input id="serverUrl">
@@ -43,8 +43,12 @@ function render(s){
   const b=$("badge");b.className="badge "+(s.runtime.connected?"online":s.runtime.lastAttempt?"offline":"pending");b.textContent=s.runtime.connected?"متصل":"قطع / در انتظار اتصال";
   $("error").textContent=s.runtime.lastError||"";
   const d=s.data;
+  const identity=s.runtime.adIdentity||{};
+  const fullName=[identity.firstName,identity.lastName].filter(Boolean).join(" ");
   const rows=[
-    ["IP",d.ip||"-"],["MAC",d.mac||"-"],["نام کامپیوتر",d.hostname||"-"],
+    ["نام و نام خانوادگی پرسنل",fullName||"در Active Directory پیدا نشد"],
+    ["شماره پرسنلی",identity.personnelId||"-"],
+    ["نام کامپیوتر",d.hostname||"-"],["IP",d.ip||"-"],["MAC",d.mac||"-"],
     ["کاربر ویندوز",(d.domain?d.domain+"\\":"")+(d.username||"-")],
     ["ویندوز",d.osVersion||"-"],["نسخه Agent",d.agentVersion||"-"]
   ];
