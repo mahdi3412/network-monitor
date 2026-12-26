@@ -92,6 +92,18 @@ export async function POST(req: Request) {
       [agentId]
     );
 
+    // Optional shared enrollment secret protects first registration. Existing agents
+    // continue using their individual API keys and do not need this shared token.
+    const enrollmentToken = String(process.env.AGENT_ENROLLMENT_TOKEN || "");
+    if (!existing.length && enrollmentToken) {
+      const suppliedToken = req.headers.get("x-agent-enrollment-token") || "";
+      const expectedBytes = Buffer.from(enrollmentToken, "utf8");
+      const suppliedBytes = Buffer.from(suppliedToken, "utf8");
+      if (expectedBytes.length !== suppliedBytes.length || !crypto.timingSafeEqual(expectedBytes, suppliedBytes)) {
+        return NextResponse.json({ error: "agent enrollment is not authorized" }, { status: 401 });
+      }
+    }
+
     if (
       existing.length &&
       (!key ||
