@@ -32,10 +32,12 @@ npm run build:agent
 3. در Script Parameters بنویسید:
 
 ```
--ServerUrl http://monitor.example.local:3000 -SourcePath \\fileserver\apps\NetworkMonitorAgent
+-ServerUrl http://monitor.example.local:3000 -SourcePath \\fileserver\apps\NetworkMonitorAgent -EnrollmentToken <shared-enrollment-token>
 ```
 
 با هر بوت، اسکریپت نسخه نصب‌شده را با نسخه روی share مقایسه می‌کند و فقط در صورت تفاوت به‌روزرسانی می‌کند. برای انتشار نسخه جدید کافی است محتوای share را عوض کنید.
+
+اگر در سرور `AGENT_ENROLLMENT_TOKEN` تنظیم شده، باید همان مقدار را با `-EnrollmentToken` ارسال کنید؛ ثبت اولیه بدون آن رد می‌شود. این توکن فقط برای Agentهای جدید لازم است و Agentهای ثبت‌شده با کلید اختصاصی خودشان ادامه می‌دهند.
 
 برای SCCM/Intune همان اسکریپت را با همین پارامترها (با دسترسی SYSTEM) اجرا کنید.
 
