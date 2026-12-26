@@ -79,8 +79,9 @@ npm run build && npm start
 ```
 npm install
 npm run build
+# ابتدا ADMIN_USERNAME و ADMIN_PASSWORD را در dashboard/.env.local تنظیم کنید.
 # PowerShell با دسترسی Administrator:
-.\deploy\install-server.ps1 -Port 3000 -RemoteAddress 10.0.0.0/8,192.168.0.0/16
+.\deploy\install-server.ps1 -Port 3000 -RemoteAddress LocalSubnet
 ```
 
 این اسکریپت یک Scheduled Task برای اجرای سرور هنگام بوت (با حساب SYSTEM و راه‌اندازی مجدد در صورت خرابی)، یک بکاپ روزانه و یک قانون فایروال می‌سازد. برای دسترسی مدیریتی از subnetهای دیگر، CIDR دقیق مدیران را به `-RemoteAddress` اضافه کنید؛ از محدوده‌های گسترده مثل `0.0.0.0/0` اجتناب کنید. با AD در حالت `integrated` سرویس با حساب کامپیوتری همان سرور به AD می‌رود. حذف: `deploy\uninstall-server.ps1` (دیتابیس پاک نمی‌شود).
