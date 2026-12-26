@@ -35,6 +35,9 @@ try {
   if (-not $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "This script must run as Administrator (or SYSTEM when used from a GPO)."
   }
+  if ($EnrollmentToken -and $EnrollmentToken.Length -lt 32) {
+    throw "EnrollmentToken must contain at least 32 characters."
+  }
 
   $sourceExe = Join-Path $SourcePath $exeName
   if (-not (Test-Path $sourceExe)) { throw "$exeName not found in $SourcePath" }
