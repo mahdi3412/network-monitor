@@ -35,6 +35,14 @@ if (-not $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrat
 
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { throw "node.exe was not found in PATH. Install Node.js 22.6+ first." }
+$nodeVersionText = (& $node --version).Trim()
+if ($nodeVersionText -notmatch '^v?(\d+)\.(\d+)\.(\d+)') {
+  throw "Could not determine Node.js version from '$nodeVersionText'."
+}
+$nodeVersion = [version]("$($Matches[1]).$($Matches[2]).$($Matches[3])")
+if ($nodeVersion -lt [version]"22.6.0") {
+  throw "Node.js 22.6.0 or newer is required; found $nodeVersionText."
+}
 
 $nextBin = Join-Path $ProjectDir "node_modules\next\dist\bin\next"
 if (-not (Test-Path $nextBin)) { throw "Dependencies are missing. Run 'npm install' in $ProjectDir first." }

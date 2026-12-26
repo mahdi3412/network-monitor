@@ -92,12 +92,12 @@ export async function POST(req: Request) {
       [agentId]
     );
 
-    // Optional shared enrollment secret protects first registration. Existing agents
-    // continue using their individual API keys and do not need this shared token.
+    // Every first-time registration must prove possession of the shared enrollment secret.
+    // Existing agents continue using their individual API keys and do not need this token.
     const enrollmentToken = String(process.env.AGENT_ENROLLMENT_TOKEN || "");
-    if (!existing.length && enrollmentToken) {
+    if (!existing.length) {
       if (enrollmentToken.length < 32) {
-        return NextResponse.json({ error: "agent enrollment is not configured securely" }, { status: 503 });
+        return NextResponse.json({ error: "agent enrollment is not configured; set a random token of at least 32 characters" }, { status: 503 });
       }
       const suppliedToken = req.headers.get("x-agent-enrollment-token") || "";
       const expectedBytes = Buffer.from(enrollmentToken, "utf8");

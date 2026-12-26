@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { all, initDb, run, transaction } from "../lib/db";
 
-test("database initialization is single-flight and transactions cannot interleave", async () => {
+test("database initialization is single-flight, resolves without queue deadlock, and transactions cannot interleave", { timeout: 10000 }, async () => {
   await Promise.all(Array.from({ length: 12 }, () => initDb()));
 
   const table = "db_queue_test";

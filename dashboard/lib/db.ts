@@ -172,7 +172,7 @@ export function initDb(): Promise<void> {
     last_sync TEXT NOT NULL
   )`);
 
-  const clients = await all<any>("PRAGMA table_info(clients)");
+  const clients = await rawAll<any>("PRAGMA table_info(clients)");
   if (!clients.some((column) => column.name === "api_key_hash")) {
     await rawRun("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
   }
@@ -195,51 +195,52 @@ export function initDb(): Promise<void> {
     }
   }
 
-  const heartbeats = await all<any>("PRAGMA table_info(heartbeats)");
+  const heartbeats = await rawAll<any>("PRAGMA table_info(heartbeats)");
   if (!heartbeats.some((column) => column.name === "latency_ms")) {
     await rawRun("ALTER TABLE heartbeats ADD COLUMN latency_ms INTEGER");
   }
 
-  const directoryComputers = await all<any>("PRAGMA table_info(directory_computers)");
+  const directoryComputers = await rawAll<any>("PRAGMA table_info(directory_computers)");
   if (!directoryComputers.some((column) => column.name === "ipv4_address")) {
     await rawRun("ALTER TABLE directory_computers ADD COLUMN ipv4_address TEXT");
   }
 
-  const networkHosts = await all<any>("PRAGMA table_info(network_hosts)");
-  const additions: Promise<void>[] = [];
+  const networkHosts = await rawAll<any>("PRAGMA table_info(network_hosts)");
+  const additions: string[] = [];
 
   if (!networkHosts.some((column) => column.name === "username")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN username TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN username TEXT");
   }
   if (!networkHosts.some((column) => column.name === "mac")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN mac TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN mac TEXT");
   }
   if (!networkHosts.some((column) => column.name === "adapter")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN adapter TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN adapter TEXT");
   }
   if (!networkHosts.some((column) => column.name === "subnet")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN subnet TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN subnet TEXT");
   }
   if (!networkHosts.some((column) => column.name === "method")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN method TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN method TEXT");
   }
   if (!networkHosts.some((column) => column.name === "identity_diagnostics")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN identity_diagnostics TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN identity_diagnostics TEXT");
   }
   if (!networkHosts.some((column) => column.name === "device_type")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN device_type TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN device_type TEXT");
   }
   if (!networkHosts.some((column) => column.name === "services")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN services TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN services TEXT");
   }
   if (!networkHosts.some((column) => column.name === "first_seen")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN first_seen TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN first_seen TEXT");
   }
   if (!networkHosts.some((column) => column.name === "last_seen")) {
-    additions.push(rawRun("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT"));
+    additions.push("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT");
   }
 
-  await Promise.all(additions);
+  // Run migrations sequentially inside the initialization queue; never enqueue public all()/run() here.
+  for (const sql of additions) await rawRun(sql);
   await rawRun("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
