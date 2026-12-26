@@ -371,7 +371,7 @@ async function scanRange(subnet: string, cfg: ScanConfig, directoryByIp: Directo
 
 export async function scanServerNetworks() {
   if (state.scanning) {
-    return { scannedRanges: 0, discoveredHosts: 0, skippedRanges: 0, runId: null, alreadyRunning: true, partial: false };
+    return { scannedRanges: 0, discoveredHosts: 0, skippedRanges: 0, runId: null, alreadyRunning: true, partial: false, cancelled: false };
   }
 
   state.scanning = true;
@@ -401,12 +401,14 @@ export async function scanServerNetworks() {
     const expired = () => state.cancelRequested || Date.now() > deadline;
 
     let discoveredHosts = 0;
+    let scannedRanges = 0;
     let partial = false;
     for (const range of plan.ranges) {
       if (expired()) {
         partial = true;
         break;
       }
+      scannedRanges += 1;
       const result = await scanRange(range.subnet, cfg, directoryByIp, expired);
       discoveredHosts += result.found;
       if (result.partial) partial = true;
@@ -415,9 +417,9 @@ export async function scanServerNetworks() {
     const cancelled = state.cancelRequested;
     const timedOut = Date.now() > deadline;
     const finalStatus = cancelled ? "cancelled" : partial || timedOut ? "partial" : "success";
-    await persistRunResult(runId, finalStatus, plan.ranges.length, discoveredHosts, plan.skipped.length);
+    await persistRunResult(runId, finalStatus, scannedRanges, discoveredHosts, plan.skipped.length);
     return {
-      scannedRanges: plan.ranges.length,
+      scannedRanges,
       discoveredHosts,
       skippedRanges: plan.skipped.length,
       runId,
