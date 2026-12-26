@@ -42,6 +42,8 @@ npm run build:agent      # خروجی: client\dist\win-unpacked
 
 ## سرور (داشبورد)
 
+نیازمندی اجرای نسخه فعلی و تست‌ها: Node.js نسخه 22.6 یا بالاتر.
+
 ```
 npm run dev      # توسعه: http://localhost:3000
 npm run build && npm start
