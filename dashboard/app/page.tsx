@@ -537,7 +537,7 @@ export default function Home() {
                       <>
                         <b>Computerهای AD با چند IP در DNS</b>
                         {adMatchDiagnostics.adComputerMultiIpDiagnostics.slice(0, 20).map((item: any) => (
-                          <div key={item.name} dir="ltr">[AD-MULTI-IP] {item.name} -> {item.ips.join(", ")}</div>
+                          <div key={item.name} dir="ltr">[AD-MULTI-IP] {item.name}{" -> "}{item.ips.join(", ")}</div>
                         ))}
                       </>
                     )}
