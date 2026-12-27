@@ -20,14 +20,14 @@ const safeJson = (value: unknown, max = 16_384) => {
   }
 };
 
-function validAgentKey(supplied: string, storedHash: string) {
+export function validAgentKey(supplied: string, storedHash: string) {
   if (!/^[a-f0-9]{48,128}$/i.test(supplied) || !/^[a-f0-9]{64}$/i.test(storedHash || "")) return false;
   const actual = crypto.createHash("sha256").update(supplied).digest();
   const expected = Buffer.from(storedHash, "hex");
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
-function normalizeHardware(items: unknown[], collectedAt: string) {
+export function normalizeHardware(items: unknown[], collectedAt: string) {
   const allowed = new Set(["system", "cpu", "baseboard", "bios", "memory", "disk", "partition", "gpu", "network", "monitor", "battery", "tpm", "os"]);
   return items.slice(0, 500).flatMap((raw: any) => {
     if (!raw || typeof raw !== "object") return [];
@@ -52,7 +52,7 @@ function normalizeHardware(items: unknown[], collectedAt: string) {
   });
 }
 
-function normalizeSoftware(items: unknown[], collectedAt: string) {
+export function normalizeSoftware(items: unknown[], collectedAt: string) {
   return items.slice(0, 3000).flatMap((raw: any) => {
     if (!raw || typeof raw !== "object") return [];
     const name = cleanText(raw.name, 300);
