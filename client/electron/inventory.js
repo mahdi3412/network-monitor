@@ -63,7 +63,7 @@ async function collect(script, timeout) {
 }
 
 async function send(serverUrl, agentId, agentKey, inventoryType, items) {
-  const response = await fetch(String(serverUrl).replace(/\\/$/, "") + "/api/endpoint-inventory", {
+  const response = await fetch(String(serverUrl).replace(/\/$/, "") + "/api/endpoint-inventory", {
     method: "POST",
     headers: { "content-type": "application/json", "x-agent-key": agentKey },
     body: JSON.stringify({ agentId, inventoryType, collectedAt: new Date().toISOString(), items }),
