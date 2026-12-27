@@ -136,7 +136,7 @@ export async function GET(req: Request) {
       software.map((x) => [x.agent_id,x.software_key,x.name,x.version,x.publisher,x.install_date,x.architecture,x.install_location,x.source,x.collected_at])
     );
 
-    const suffix = agentId ? agentId.slice(0, 8) : "all";
+    const suffix = agentId ? agentId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 8) || "client" : "all";
     const day = new Date().toISOString().slice(0, 10);
     if (format !== "zip") {
       const body = format === "clients" ? clientCsv : format === "hardware" ? hardwareCsv : softwareCsv;
