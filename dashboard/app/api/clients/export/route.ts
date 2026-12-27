@@ -8,13 +8,13 @@ export const revalidate = 0;
 
 function csvCell(value: unknown) {
   let text = String(value ?? "");
-  if (/^[=+\\-@\\t\\r]/.test(text)) text = "'" + text;
-  if (/[",\\n\\r]/.test(text)) text = '"' + text.replace(/"/g, '""') + '"';
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  if (/[",\n\r]/.test(text)) text = '"' + text.replace(/"/g, '""') + '"';
   return text;
 }
 
 function csv(headers: string[], rows: any[][]) {
-  return "\\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\\r\\n");
+  return "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
 
 const crcTable = (() => {
