@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { normalizeHardware, normalizeSoftware, validAgentKey } from "../app/api/endpoint-inventory/route";
+
+test("hardware inventory keeps supported component types and preserves unknown capacity", () => {
+  const rows = normalizeHardware([
+    { componentType: "cpu", componentKey: "CPU0", name: "Intel CPU", capacityBytes: null, serialNumber: "A\u0000B", details: { cores: 8 } },
+    { componentType: "unknown", componentKey: "x", name: "Ignored" }
+  ], "2026-12-27T00:00:00.000Z");
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].type, "cpu");
+  assert.equal(rows[0].key, "CPU0");
+  assert.equal(rows[0].capacity, null);
+  assert.equal(rows[0].serial, "A B");
+  assert.deepEqual(JSON.parse(rows[0].details), { cores: 8 });
+});
+
+test("software inventory requires a name and builds a stable fallback key", () => {
+  const rows = normalizeSoftware([
+    { name: "Browser", version: "12.3", publisher: "Vendor", architecture: "x64" },
+    { name: "", version: "1" }
+  ], "2026-12-27T00:00:00.000Z");
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, "Browser");
+  assert.equal(rows[0].key, "Browser|12.3|Vendor|x64");
+});
+
+test("agent inventory authentication compares the stored SHA-256 key hash", () => {
+  const key = crypto.randomBytes(24).toString("hex");
+  const hash = crypto.createHash("sha256").update(key).digest("hex");
+  assert.equal(validAgentKey(key, hash), true);
+  assert.equal(validAgentKey(key + "00", hash), false);
+  assert.equal(validAgentKey("not-a-key", hash), false);
+});
