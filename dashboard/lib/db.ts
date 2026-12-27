@@ -19,9 +19,15 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return current;
 }
 
+function normalizeParams(params: any[]): any[] {
+  // Match sqlite3's permissive binding behavior: absent values become SQL NULL,
+  // and boolean flags are stored as SQLite integers.
+  return params.map((value) => value === undefined ? null : typeof value === "boolean" ? Number(value) : value);
+}
+
 function rawAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
   try {
-    return Promise.resolve(db.prepare(sql).all(...params) as T[]);
+    return Promise.resolve(db.prepare(sql).all(...normalizeParams(params)) as T[]);
   } catch (error) {
     return Promise.reject(error);
   }
@@ -29,7 +35,7 @@ function rawAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
 
 function rawRun(sql: string, params: any[] = []): Promise<void> {
   try {
-    db.prepare(sql).run(...params);
+    db.prepare(sql).run(...normalizeParams(params));
     return Promise.resolve();
   } catch (error) {
     return Promise.reject(error);
