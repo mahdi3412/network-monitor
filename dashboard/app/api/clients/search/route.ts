@@ -18,12 +18,12 @@ const SORTS: Record<string, string> = {
 };
 
 function like(value: string) {
-  return "%" + value.replace(/[\\%_]/g, (m) => "\\\\" + m) + "%";
+  return "%" + value.replace(/[\\%_]/g, (m) => "\\" + m) + "%";
 }
 
 function ipv4Number(ip: string) {
   const parts = ip.split(".");
-  if (parts.length !== 4 || parts.some((part) => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return null;
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
   return parts.reduce((value, part) => value * 256 + Number(part), 0);
 }
 
@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     const args: any[] = [];
 
     const q = (params.get("q") || "").trim().slice(0, 120);
-    const terms = q.split(/\\s+/).filter(Boolean).slice(0, 5);
+    const terms = q.split(/\s+/).filter(Boolean).slice(0, 5);
     const columns = [
       "COALESCE(c.ip,'')","COALESCE(c.mac,'')","COALESCE(c.hostname,'')",
       "COALESCE(c.username,'')","COALESCE(c.first_name,'')","COALESCE(c.last_name,'')",
@@ -66,7 +66,7 @@ export async function GET(req: Request) {
       "COALESCE(c.manufacturer,'')","COALESCE(c.model,'')","COALESCE(c.serial_number,'')"
     ];
     for (const term of terms) {
-      where.push("(" + columns.map((column) => "lower(" + column + ") LIKE ? ESCAPE '\\\\'").join(" OR ") + ")");
+      where.push("(" + columns.map((column) => "lower(" + column + ") LIKE ? ESCAPE '\\'").join(" OR ") + ")");
       for (let i = 0; i < columns.length; i++) args.push(like(term.toLowerCase()));
     }
 
@@ -81,7 +81,7 @@ export async function GET(req: Request) {
     ];
     for (const [key,column] of textFilters) {
       const value = (params.get(key) || "").trim().slice(0,100);
-      if (value) { where.push("lower(COALESCE(" + column + ",'')) LIKE ? ESCAPE '\\\\'"); args.push(like(value.toLowerCase())); }
+      if (value) { where.push("lower(COALESCE(" + column + ",'')) LIKE ? ESCAPE '\\'"); args.push(like(value.toLowerCase())); }
     }
 
     const numericFilters: Array<[string,string,">="|"<="]> = [
@@ -107,7 +107,7 @@ export async function GET(req: Request) {
     const software = (params.get("software") || "").trim().slice(0,120);
     const softwareVersion = (params.get("softwareVersion") || "").trim().slice(0,80);
     if (software || softwareVersion) {
-      where.push("EXISTS (SELECT 1 FROM software_inventory s WHERE s.agent_id=c.agent_id AND lower(s.name) LIKE ? ESCAPE '\\\\' AND lower(COALESCE(s.version,'')) LIKE ? ESCAPE '\\\\')");
+      where.push("EXISTS (SELECT 1 FROM software_inventory s WHERE s.agent_id=c.agent_id AND lower(s.name) LIKE ? ESCAPE '\\' AND lower(COALESCE(s.version,'')) LIKE ? ESCAPE '\\')");
       args.push(software ? like(software.toLowerCase()) : "%", softwareVersion ? like(softwareVersion.toLowerCase()) : "%");
     }
 
