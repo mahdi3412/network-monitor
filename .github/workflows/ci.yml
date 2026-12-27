@@ -24,3 +24,10 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Run tests
         run: npm test
+      - name: Build dashboard
+        env:
+          ADMIN_USERNAME: ci-admin
+          ADMIN_PASSWORD: ci-only-password-not-used-in-production-2026
+          AGENT_ENROLLMENT_TOKEN: ci-only-agent-token-not-used-in-production-2026
+          NEXT_TELEMETRY_DISABLED: 1
+        run: npm run build
