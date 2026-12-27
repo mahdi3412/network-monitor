@@ -182,6 +182,48 @@ export function initDb(): Promise<void> {
     last_sync TEXT NOT NULL
   )`);
 
+  // Detailed endpoint inventory is stored separately from heartbeat rows.
+  await rawRun(`CREATE TABLE IF NOT EXISTS hardware_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    component_type TEXT NOT NULL,
+    component_key TEXT NOT NULL,
+    name TEXT,
+    manufacturer TEXT,
+    model TEXT,
+    serial_number TEXT,
+    version TEXT,
+    capacity_bytes INTEGER,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    collected_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(agent_id, component_type, component_key)
+  )`);
+
+  await rawRun(`CREATE TABLE IF NOT EXISTS software_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    software_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT,
+    publisher TEXT,
+    install_date TEXT,
+    architecture TEXT,
+    install_location TEXT,
+    source TEXT,
+    collected_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(agent_id, software_key)
+  )`);
+
+  await rawRun(`CREATE TABLE IF NOT EXISTS endpoint_inventory_syncs (
+    agent_id TEXT NOT NULL,
+    inventory_type TEXT NOT NULL,
+    collected_at TEXT NOT NULL,
+    item_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(agent_id, inventory_type)
+  )`);
+
   const clients = await rawAll<any>("PRAGMA table_info(clients)");
   if (!clients.some((column) => column.name === "api_key_hash")) {
     await rawRun("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
@@ -267,6 +309,9 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_mac ON clients(mac)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_hostname ON clients(hostname)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_personnel ON clients(personnel_id)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_inventory_agent_type ON hardware_inventory(agent_id,component_type)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_agent_name ON software_inventory(agent_id,name)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_name_version ON software_inventory(name,version)");
   // heartbeat با lower(username)=lower(?) جستجو می‌کند؛ ایندکس معمولی روی username استفاده نمی‌شود
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username_lower ON directory_users(lower(username))");
 
