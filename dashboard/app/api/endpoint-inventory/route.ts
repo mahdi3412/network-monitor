@@ -35,7 +35,8 @@ function normalizeHardware(items: unknown[], collectedAt: string) {
     if (!allowed.has(type)) return [];
     const name = cleanText(raw.name, 300);
     const key = cleanText(raw.componentKey, 500) || [type, name || "unknown", cleanText(raw.model, 120) || ""].join(":");
-    const capacity = Number(raw.capacityBytes);
+    const hasCapacity = raw.capacityBytes !== null && raw.capacityBytes !== undefined && raw.capacityBytes !== "";
+    const capacity = hasCapacity ? Number(raw.capacityBytes) : NaN;
     return [{
       type,
       key,
