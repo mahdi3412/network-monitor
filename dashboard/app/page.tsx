@@ -436,32 +436,6 @@ export default function Home() {
     }
   }
 
-  async function openDetail(id: string) {
-    const response = await fetch("/api/clients/" + encodeURIComponent(id), { cache: "no-store" });
-    if (!response.ok) return;
-
-    const data = await response.json();
-    setDetail(data);
-    setDirectoryUser(null);
-
-    const personnelId = String(data?.client?.personnel_id || "").trim();
-    if (!personnelId) return;
-
-    setDirectoryLoading(true);
-    try {
-      const directoryResponse = await fetch(
-        "/api/directory?personnelId=" + encodeURIComponent(personnelId),
-        { cache: "no-store" }
-      );
-      if (directoryResponse.ok) {
-        const directory = await directoryResponse.json();
-        setDirectoryUser(directory?.user || null);
-      }
-    } finally {
-      setDirectoryLoading(false);
-    }
-  }
-
   return (
     <main className="shell">
       <div className="topbar">
