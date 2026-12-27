@@ -2,10 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  experimental: {
-    instrumentationHook: true,
-    serverComponentsExternalPackages: ["sqlite3"]
-  },
+  serverExternalPackages: ["sqlite3"],
   webpack(config, { isServer }) {
     // Keep Node's built-in DNS module out of Webpack's resolver.
     // It is loaded only by the Node.js server instrumentation at runtime.
