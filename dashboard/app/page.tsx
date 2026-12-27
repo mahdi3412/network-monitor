@@ -480,7 +480,7 @@ export default function Home() {
           </div>
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setClientPage(1); }}
             placeholder={
               tab === "network"
                 ? "جستجو: IP، Computer Name، Username، MAC، Subnet..."
@@ -523,6 +523,14 @@ export default function Home() {
               <a className="refresh" href="/api/clients/export?format=hardware">CSV سخت‌افزار</a>
               <a className="refresh" href="/api/clients/export?format=software">CSV نرم‌افزار</a>
               <a className="refresh" href="/api/clients/export?format=zip">دریافت ZIP کامل</a>
+              <button className="refresh" onClick={() => {
+                setQuery("");
+                setClientStatusFilter("all"); setClientOsFilter(""); setClientManufacturerFilter("");
+                setClientModelFilter(""); setClientSerialFilter(""); setClientCpuFilter("");
+                setClientMinRamGb(""); setClientMaxRamGb(""); setClientMinDiskGb(""); setClientIpRange("");
+                setClientSoftwareFilter(""); setClientSoftwareVersionFilter("");
+                setClientSort("last_seen"); setClientSortDirection("desc"); setClientPage(1);
+              }}>پاک کردن همه فیلترها</button>
             </div>
           </div>
         )}
