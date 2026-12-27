@@ -21,10 +21,6 @@ type Client = {
   agent_version?: string;
   last_seen: string;
   status: string;
-  manufacturer?: string;
-  model?: string;
-  serial_number?: string;
-  disk_total_gb?: number;
 };
 
 type NetworkHost = {
@@ -112,34 +108,18 @@ export default function Home() {
   const [adDiagnostics, setAdDiagnostics] = useState<string[]>([]);
   const [adMatchDiagnostics, setAdMatchDiagnostics] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [clientStatusFilter, setClientStatusFilter] = useState("all");
-  const [clientOsFilter, setClientOsFilter] = useState("");
-  const [clientManufacturerFilter, setClientManufacturerFilter] = useState("");
-  const [clientModelFilter, setClientModelFilter] = useState("");
-  const [clientSerialFilter, setClientSerialFilter] = useState("");
-  const [clientCpuFilter, setClientCpuFilter] = useState("");
-  const [clientMinRamGb, setClientMinRamGb] = useState("");
-  const [clientMaxRamGb, setClientMaxRamGb] = useState("");
-  const [clientMinDiskGb, setClientMinDiskGb] = useState("");
-  const [clientIpRange, setClientIpRange] = useState("");
-  const [clientSoftwareFilter, setClientSoftwareFilter] = useState("");
-  const [clientSoftwareVersionFilter, setClientSoftwareVersionFilter] = useState("");
-  const [clientSort, setClientSort] = useState("last_seen");
-  const [clientSortDirection, setClientSortDirection] = useState("desc");
-  const [clientPage, setClientPage] = useState(1);
-  const [clientPageSize, setClientPageSize] = useState(50);
-  const [clientTotal, setClientTotal] = useState(0);
-  const [clientPageCount, setClientPageCount] = useState(1);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [hostsResponse, rangesResponse, scanResponse] = await Promise.all([
+      const [clientsResponse, hostsResponse, rangesResponse, scanResponse] = await Promise.all([
+        fetch("/api/clients", { cache: "no-store" }),
         fetch("/api/network-hosts", { cache: "no-store" }),
         fetch("/api/network-ranges", { cache: "no-store" }),
         fetch("/api/network-scan", { cache: "no-store" })
       ]);
 
+      if (clientsResponse.ok) setClients(await clientsResponse.json());
       if (hostsResponse.ok) setHosts(await hostsResponse.json());
       if (rangesResponse.ok) setRanges(await rangesResponse.json());
       if (scanResponse.ok) setScanning(Boolean((await scanResponse.json()).scanning));
@@ -167,47 +147,15 @@ export default function Home() {
     return () => clearInterval(timer);
   }, []);
 
-  const filteredClients = clients;
-
-  useEffect(() => {
-    let active = true;
-    const params = new URLSearchParams({
-      q: query,
-      status: clientStatusFilter,
-      sort: clientSort,
-      dir: clientSortDirection,
-      page: String(clientPage),
-      pageSize: String(clientPageSize)
-    });
-    const filters: Record<string,string> = {
-      os: clientOsFilter,
-      manufacturer: clientManufacturerFilter,
-      model: clientModelFilter,
-      serial: clientSerialFilter,
-      cpu: clientCpuFilter,
-      minRam: clientMinRamGb ? String(Number(clientMinRamGb) * 1024) : "",
-      maxRam: clientMaxRamGb ? String(Number(clientMaxRamGb) * 1024) : "",
-      minDisk: clientMinDiskGb,
-      ipRange: clientIpRange,
-      software: clientSoftwareFilter,
-      softwareVersion: clientSoftwareVersionFilter
-    };
-    for (const [key,value] of Object.entries(filters)) if (value.trim()) params.set(key,value.trim());
-    const loadClients = () => {
-      fetch("/api/clients/search?" + params.toString(), { cache: "no-store" })
-        .then((response) => response.ok ? response.json() : Promise.reject(new Error("جستجوی کلاینت‌ها ناموفق بود.")))
-        .then((data) => {
-          if (!active) return;
-          setClients(Array.isArray(data.items) ? data.items : []);
-          setClientTotal(Number(data.total || 0));
-          setClientPageCount(Math.max(1,Number(data.pageCount || 1)));
-        })
-        .catch(() => { if (active) { setClients([]); setClientTotal(0); setClientPageCount(1); } });
-    };
-    loadClients();
-    const timer = setInterval(loadClients, 10000);
-    return () => { active = false; clearInterval(timer); };
-  }, [query,clientStatusFilter,clientOsFilter,clientManufacturerFilter,clientModelFilter,clientSerialFilter,clientCpuFilter,clientMinRamGb,clientMaxRamGb,clientMinDiskGb,clientIpRange,clientSoftwareFilter,clientSoftwareVersionFilter,clientSort,clientSortDirection,clientPage,clientPageSize]);
+  const filteredClients = useMemo(() => {
+    const q = query.toLowerCase();
+    return clients.filter((c) =>
+      [c.ip, c.hostname, c.username, c.first_name, c.last_name, c.personnel_id, c.mac]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [clients, query]);
 
   const subnets = useMemo(
     () => Array.from(new Set([
@@ -385,21 +333,7 @@ export default function Home() {
           adIpv4OutsideInventory: data.adIpv4OutsideInventory || 0,
           adIpv4Reserved: data.adIpv4Reserved || 0
         });
-        const subnetSummary = (data.subnetDiagnostics || []).slice(0, 5)
-          .map((x: any) => String(x.subnet) + "=" + String(x.total) + "/" + String(x.ipMatches))
-          .join(", ") || "-";
-        const deviceSummary = (data.deviceTypeDiagnostics || [])
-          .map((x: any) => String(x.deviceType) + "=" + String(x.total) + "/" + String(x.ipMatches))
-          .join(", ") || "-";
-        setAdMessage(
-          "همگام‌سازی AD: " + data.synced + " سیستم · ذخیره: " + (data.persistedComputers ?? 0) +
-          " · رکورد DB: " + (data.directoryComputerRows ?? 0) + " · Inventory: " + (data.inventoryHosts ?? 0) +
-          " · IP Match: " + (data.ipMatches ?? 0) + " · نام: " + (data.hostnameMatches ?? 0) +
-          " · DNS: " + (data.dnsMatches ?? 0) + " · DNS AD: " + (data.adDnsWithName ?? 0) +
-          " نام / " + (data.adDnsSystemResolved ?? 0) + " سیستم / " + (data.adDnsDirectResolved ?? 0) +
-          " مستقیم از AD / " + (data.adDnsUnresolved ?? 0) + " نامشخص · Subnet: " + subnetSummary +
-          " · Device: " + deviceSummary + " · نمونه بدون Match: " + (data.unmatchedSamples || []).slice(0, 5).join(", ")
-        );;
+        setAdMessage(`همگام‌سازی AD: ${data.synced} سیستم · ذخیره: ${data.persistedComputers ?? 0} · رکورد DB: ${data.directoryComputerRows ?? 0} · Inventory: ${data.inventoryHosts ?? 0} · IP Match: ${data.ipMatches ?? 0} · نام: ${data.hostnameMatches ?? 0} · DNS: ${data.dnsMatches ?? 0} · DNS AD: ${data.adDnsWithName ?? 0} نام / ${data.adDnsSystemResolved ?? 0} سیستم / ${data.adDnsDirectResolved ?? 0} مستقیم از AD / ${data.adDnsUnresolved ?? 0} نامشخص · Subnet: ${(data.subnetDiagnostics || []).slice(0, 5).map((x: any) => `${x.subnet}=${x.total}/${x.ipMatches}`).join(", ") || "-"} · Device: ${(data.deviceTypeDiagnostics || []).map((x: any) => `${x.deviceType}=${x.total}/${x.ipMatches}`).join(", ") || "-"} · نمونه بدون Match: ${(data.unmatchedSamples || []).slice(0, 5).join(", ") || "-"}`);
         await load();
       } else {
         setAdMessage(data?.error || "همگام‌سازی کامپیوترهای AD ناموفق بود.");
@@ -436,11 +370,37 @@ export default function Home() {
     }
   }
 
+  async function openDetail(id: string) {
+    const response = await fetch("/api/clients/" + encodeURIComponent(id), { cache: "no-store" });
+    if (!response.ok) return;
+
+    const data = await response.json();
+    setDetail(data);
+    setDirectoryUser(null);
+
+    const personnelId = String(data?.client?.personnel_id || "").trim();
+    if (!personnelId) return;
+
+    setDirectoryLoading(true);
+    try {
+      const directoryResponse = await fetch(
+        "/api/directory?personnelId=" + encodeURIComponent(personnelId),
+        { cache: "no-store" }
+      );
+      if (directoryResponse.ok) {
+        const directory = await directoryResponse.json();
+        setDirectoryUser(directory?.user || null);
+      }
+    } finally {
+      setDirectoryLoading(false);
+    }
+  }
+
   return (
     <main className="shell">
       <div className="topbar">
         <div className="brand">
-          <h1>Network Monitor</h1>
+          <h1>Network Monitor</h1><a className="refresh" href="/clients">مدیریت کلاینت‌ها و Inventory</a>
           <p>مرکز مانیتورینگ کلاینت‌ها و اعضای شبکه</p>
         </div>
         <button className="refresh" onClick={load}>
@@ -449,7 +409,7 @@ export default function Home() {
       </div>
 
       <section className="grid">
-        <div className="card"><span className="muted">کل کلاینت‌های Agent</span><div className="stat">{clientTotal}</div></div>
+        <div className="card"><span className="muted">کل کلاینت‌های Agent</span><div className="stat">{clients.length}</div></div>
         <div className="card"><span className="muted">کل اعضای کشف‌شده شبکه</span><div className="stat">{hosts.length}</div></div>
         <div className="card"><span className="muted">میزبان‌های فعال</span><div className="stat">{onlineHosts}</div></div>
         <div className="card"><span className="muted">رنج‌های شبکه</span><div className="stat">{subnets.length}</div></div>
@@ -466,66 +426,20 @@ export default function Home() {
           </div>
           <input
             value={query}
-            onChange={(e) => { setQuery(e.target.value); setClientPage(1); }}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder={
               tab === "network"
                 ? "جستجو: IP، Computer Name، Username، MAC، Subnet..."
-                : "جستجو: IP، نام، پرسنلی، MAC، سازنده، مدل، سریال، CPU..."
+                : "جستجو: IP، نام کامپیوتر، پرسنلی، کاربر، MAC..."
             }
           />
         </div>
-
-        {tab === "clients" && (
-          <div className="client-filter-panel">
-            <details>
-              <summary>فیلترهای پیشرفته کلاینت‌ها</summary>
-              <div className="filters">
-                <select value={clientStatusFilter} onChange={(e) => { setClientStatusFilter(e.target.value); setClientPage(1); }}>
-                  <option value="all">همه وضعیت‌ها</option><option value="online">آنلاین</option><option value="recent">اخیراً دیده‌شده</option><option value="offline">آفلاین</option>
-                </select>
-                <input value={clientOsFilter} onChange={(e) => { setClientOsFilter(e.target.value); setClientPage(1); }} placeholder="سیستم‌عامل / نسخه" />
-                <input value={clientManufacturerFilter} onChange={(e) => { setClientManufacturerFilter(e.target.value); setClientPage(1); }} placeholder="سازنده" />
-                <input value={clientModelFilter} onChange={(e) => { setClientModelFilter(e.target.value); setClientPage(1); }} placeholder="مدل دستگاه" />
-                <input value={clientSerialFilter} onChange={(e) => { setClientSerialFilter(e.target.value); setClientPage(1); }} placeholder="شماره سریال" />
-                <input value={clientCpuFilter} onChange={(e) => { setClientCpuFilter(e.target.value); setClientPage(1); }} placeholder="مدل CPU" />
-                <input type="number" min="0" value={clientMinRamGb} onChange={(e) => { setClientMinRamGb(e.target.value); setClientPage(1); }} placeholder="حداقل RAM (GB)" />
-                <input type="number" min="0" value={clientMaxRamGb} onChange={(e) => { setClientMaxRamGb(e.target.value); setClientPage(1); }} placeholder="حداکثر RAM (GB)" />
-                <input type="number" min="0" value={clientMinDiskGb} onChange={(e) => { setClientMinDiskGb(e.target.value); setClientPage(1); }} placeholder="حداقل دیسک (GB)" />
-                <input value={clientIpRange} onChange={(e) => { setClientIpRange(e.target.value); setClientPage(1); }} placeholder="رنج IP مثل 192.168.103.0/24" dir="ltr" />
-                <input value={clientSoftwareFilter} onChange={(e) => { setClientSoftwareFilter(e.target.value); setClientPage(1); }} placeholder="نرم‌افزار نصب‌شده" />
-                <input value={clientSoftwareVersionFilter} onChange={(e) => { setClientSoftwareVersionFilter(e.target.value); setClientPage(1); }} placeholder="نسخه نرم‌افزار" />
-                <select value={clientSort} onChange={(e) => { setClientSort(e.target.value); setClientPage(1); }}>
-                  <option value="last_seen">مرتب‌سازی: آخرین اتصال</option><option value="hostname">نام کامپیوتر</option><option value="ip">IP</option><option value="ram">RAM</option><option value="disk">ظرفیت دیسک</option><option value="manufacturer">سازنده</option><option value="model">مدل</option>
-                </select>
-                <select value={clientSortDirection} onChange={(e) => { setClientSortDirection(e.target.value); setClientPage(1); }}>
-                  <option value="desc">نزولی</option><option value="asc">صعودی</option>
-                </select>
-              </div>
-            </details>
-            <div className="inventory-summary">
-              <span>{clientTotal.toLocaleString("fa-IR")} نتیجه</span>
-              <span>صفحه {clientPage.toLocaleString("fa-IR")} از {clientPageCount.toLocaleString("fa-IR")}</span>
-              <a className="refresh" href="/api/clients/export?format=clients">CSV کلاینت‌ها</a>
-              <a className="refresh" href="/api/clients/export?format=hardware">CSV سخت‌افزار</a>
-              <a className="refresh" href="/api/clients/export?format=software">CSV نرم‌افزار</a>
-              <a className="refresh" href="/api/clients/export?format=zip">دریافت ZIP کامل</a>
-              <button className="refresh" onClick={() => {
-                setQuery("");
-                setClientStatusFilter("all"); setClientOsFilter(""); setClientManufacturerFilter("");
-                setClientModelFilter(""); setClientSerialFilter(""); setClientCpuFilter("");
-                setClientMinRamGb(""); setClientMaxRamGb(""); setClientMinDiskGb(""); setClientIpRange("");
-                setClientSoftwareFilter(""); setClientSoftwareVersionFilter("");
-                setClientSort("last_seen"); setClientSortDirection("desc"); setClientPage(1);
-              }}>پاک کردن همه فیلترها</button>
-            </div>
-          </div>
-        )}
 
         {tab === "clients" ? (
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>وضعیت</th><th>IP</th><th>کامپیوتر</th><th>کاربر</th><th>پرسنلی</th><th>سیستم‌عامل</th><th>سازنده / مدل</th><th>سریال</th><th>آخرین اتصال</th></tr>
+                <tr><th>وضعیت</th><th>IP</th><th>کامپیوتر</th><th>کاربر</th><th>پرسنلی</th><th>سیستم‌عامل</th><th>آخرین اتصال</th></tr>
               </thead>
               <tbody>
                 {filteredClients.map((c) => (
@@ -536,22 +450,12 @@ export default function Home() {
                     <td>{[c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || "-"}</td>
                     <td>{c.personnel_id || "-"}</td>
                     <td>{c.os} {c.os_version}</td>
-                    <td>{[c.manufacturer,c.model].filter(Boolean).join(" / ") || "-"}</td>
-                    <td>{c.serial_number || "-"}</td>
                     <td>{faDate(c.last_seen)}</td>
                   </tr>
                 ))}
-                {!filteredClients.length && <tr><td colSpan={9} className="muted">با فیلترهای فعلی کلاینتی پیدا نشد.</td></tr>}
+                {!filteredClients.length && <tr><td colSpan={7} className="muted">هنوز کلاینتی ثبت نشده است.</td></tr>}
               </tbody>
             </table>
-          </div>
-          <div className="range-actions">
-            <button className="refresh" disabled={clientPage <= 1} onClick={() => setClientPage((p) => Math.max(1,p-1))}>صفحه قبل</button>
-            <span className="muted">صفحه {clientPage} از {clientPageCount}</span>
-            <button className="refresh" disabled={clientPage >= clientPageCount} onClick={() => setClientPage((p) => Math.min(clientPageCount,p+1))}>صفحه بعد</button>
-            <select value={String(clientPageSize)} onChange={(e) => { setClientPageSize(Number(e.target.value)); setClientPage(1); }}>
-              <option value="25">۲۵ ردیف</option><option value="50">۵۰ ردیف</option><option value="100">۱۰۰ ردیف</option><option value="200">۲۰۰ ردیف</option>
-            </select>
           </div>
         ) : (
           <>
