@@ -8,8 +8,10 @@ function basicToken(username: string, password: string): string {
 }
 
 export function middleware(request: NextRequest) {
-  // Agent heartbeat is protected by its own per-agent API key.
-  if (request.nextUrl.pathname === "/api/heartbeat") return NextResponse.next();
+  // Agent endpoints authenticate with per-agent keys instead of dashboard Basic Auth.
+  if (request.nextUrl.pathname === "/api/heartbeat" || request.nextUrl.pathname === "/api/endpoint-inventory") {
+    return NextResponse.next();
+  }
 
   const username = process.env.ADMIN_USERNAME || "";
   const password = process.env.ADMIN_PASSWORD || "";
