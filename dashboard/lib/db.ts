@@ -67,7 +67,7 @@ export function transaction(statements: Array<{ sql: string; params?: any[] }>):
 
 export function runWithId(sql: string, params: any[] = []): Promise<number> {
   return initDb().then(() => enqueue(() => {
-    const result = db.prepare(sql).run(...params);
+    const result = db.prepare(sql).run(...normalizeParams(params));
     return Promise.resolve(Number(result.lastInsertRowid));
   }));
 }
