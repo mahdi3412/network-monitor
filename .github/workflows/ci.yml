@@ -24,6 +24,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Run tests
         run: npm test
+      - name: Check Agent JavaScript syntax
+        run: node --check client/electron/main.js && node --check client/electron/inventory.js
       - name: Build dashboard
         env:
           ADMIN_USERNAME: ci-admin
