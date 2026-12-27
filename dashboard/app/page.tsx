@@ -385,7 +385,21 @@ export default function Home() {
           adIpv4OutsideInventory: data.adIpv4OutsideInventory || 0,
           adIpv4Reserved: data.adIpv4Reserved || 0
         });
-        setAdMessage(`همگام‌سازی AD: ${data.synced} سیستم · ذخیره: ${data.persistedComputers ?? 0} · رکورد DB: ${data.directoryComputerRows ?? 0} · Inventory: ${data.inventoryHosts ?? 0} · IP Match: ${data.ipMatches ?? 0} · نام: ${data.hostnameMatches ?? 0} · DNS: ${data.dnsMatches ?? 0} · DNS AD: ${data.adDnsWithName ?? 0} نام / ${data.adDnsSystemResolved ?? 0} سیستم / ${data.adDnsDirectResolved ?? 0} مستقیم از AD / ${data.adDnsUnresolved ?? 0} نامشخص · Subnet: ${(data.subnetDiagnostics || []).slice(0, 5).map((x: any) => `${x.subnet}=${x.total}/${x.ipMatches}`).join(", ") || "-"} · Device: ${(data.deviceTypeDiagnostics || []).map((x: any) => `${x.deviceType}=${x.total}/${x.ipMatches}`).join(", ") || "-"} · نمونه بدون Match: ${(data.unmatchedSamples || []).slice(0, 5).join(", ") || "-"}`);
+        const subnetSummary = (data.subnetDiagnostics || []).slice(0, 5)
+          .map((x: any) => String(x.subnet) + "=" + String(x.total) + "/" + String(x.ipMatches))
+          .join(", ") || "-";
+        const deviceSummary = (data.deviceTypeDiagnostics || [])
+          .map((x: any) => String(x.deviceType) + "=" + String(x.total) + "/" + String(x.ipMatches))
+          .join(", ") || "-";
+        setAdMessage(
+          "همگام‌سازی AD: " + data.synced + " سیستم · ذخیره: " + (data.persistedComputers ?? 0) +
+          " · رکورد DB: " + (data.directoryComputerRows ?? 0) + " · Inventory: " + (data.inventoryHosts ?? 0) +
+          " · IP Match: " + (data.ipMatches ?? 0) + " · نام: " + (data.hostnameMatches ?? 0) +
+          " · DNS: " + (data.dnsMatches ?? 0) + " · DNS AD: " + (data.adDnsWithName ?? 0) +
+          " نام / " + (data.adDnsSystemResolved ?? 0) + " سیستم / " + (data.adDnsDirectResolved ?? 0) +
+          " مستقیم از AD / " + (data.adDnsUnresolved ?? 0) + " نامشخص · Subnet: " + subnetSummary +
+          " · Device: " + deviceSummary + " · نمونه بدون Match: " + (data.unmatchedSamples || []).slice(0, 5).join(", ")
+        );;
         await load();
       } else {
         setAdMessage(data?.error || "همگام‌سازی کامپیوترهای AD ناموفق بود.");
