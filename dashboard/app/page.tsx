@@ -195,16 +195,20 @@ export default function Home() {
       softwareVersion: clientSoftwareVersionFilter
     };
     for (const [key,value] of Object.entries(filters)) if (value.trim()) params.set(key,value.trim());
-    fetch("/api/clients/search?" + params.toString(), { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error("جستجوی کلاینت‌ها ناموفق بود.")))
-      .then((data) => {
-        if (!active) return;
-        setClients(Array.isArray(data.items) ? data.items : []);
-        setClientTotal(Number(data.total || 0));
-        setClientPageCount(Math.max(1,Number(data.pageCount || 1)));
-      })
-      .catch(() => { if (active) { setClients([]); setClientTotal(0); setClientPageCount(1); } });
-    return () => { active = false; };
+    const loadClients = () => {
+      fetch("/api/clients/search?" + params.toString(), { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error("جستجوی کلاینت‌ها ناموفق بود.")))
+        .then((data) => {
+          if (!active) return;
+          setClients(Array.isArray(data.items) ? data.items : []);
+          setClientTotal(Number(data.total || 0));
+          setClientPageCount(Math.max(1,Number(data.pageCount || 1)));
+        })
+        .catch(() => { if (active) { setClients([]); setClientTotal(0); setClientPageCount(1); } });
+    };
+    loadClients();
+    const timer = setInterval(loadClients, 10000);
+    return () => { active = false; clearInterval(timer); };
   }, [query,clientStatusFilter,clientOsFilter,clientManufacturerFilter,clientModelFilter,clientSerialFilter,clientCpuFilter,clientMinRamGb,clientMaxRamGb,clientMinDiskGb,clientIpRange,clientSoftwareFilter,clientSoftwareVersionFilter,clientSort,clientSortDirection,clientPage,clientPageSize]);
 
   const subnets = useMemo(
@@ -459,7 +463,7 @@ export default function Home() {
       </div>
 
       <section className="grid">
-        <div className="card"><span className="muted">کل کلاینت‌های Agent</span><div className="stat">{clients.length}</div></div>
+        <div className="card"><span className="muted">کل کلاینت‌های Agent</span><div className="stat">{clientTotal}</div></div>
         <div className="card"><span className="muted">کل اعضای کشف‌شده شبکه</span><div className="stat">{hosts.length}</div></div>
         <div className="card"><span className="muted">میزبان‌های فعال</span><div className="stat">{onlineHosts}</div></div>
         <div className="card"><span className="muted">رنج‌های شبکه</span><div className="stat">{subnets.length}</div></div>
@@ -480,7 +484,7 @@ export default function Home() {
             placeholder={
               tab === "network"
                 ? "جستجو: IP، Computer Name، Username، MAC، Subnet..."
-                : "جستجو: IP، نام کامپیوتر، پرسنلی، کاربر، MAC..."
+                : "جستجو: IP، نام، پرسنلی، MAC، سازنده، مدل، سریال، CPU..."
             }
           />
         </div>
@@ -527,7 +531,7 @@ export default function Home() {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>وضعیت</th><th>IP</th><th>کامپیوتر</th><th>کاربر</th><th>پرسنلی</th><th>سیستم‌عامل</th><th>آخرین اتصال</th></tr>
+                <tr><th>وضعیت</th><th>IP</th><th>کامپیوتر</th><th>کاربر</th><th>پرسنلی</th><th>سیستم‌عامل</th><th>سازنده / مدل</th><th>سریال</th><th>آخرین اتصال</th></tr>
               </thead>
               <tbody>
                 {filteredClients.map((c) => (
@@ -538,10 +542,12 @@ export default function Home() {
                     <td>{[c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || "-"}</td>
                     <td>{c.personnel_id || "-"}</td>
                     <td>{c.os} {c.os_version}</td>
+                    <td>{[c.manufacturer,c.model].filter(Boolean).join(" / ") || "-"}</td>
+                    <td>{c.serial_number || "-"}</td>
                     <td>{faDate(c.last_seen)}</td>
                   </tr>
                 ))}
-                {!filteredClients.length && <tr><td colSpan={7} className="muted">با فیلترهای فعلی کلاینتی پیدا نشد.</td></tr>}
+                {!filteredClients.length && <tr><td colSpan={9} className="muted">با فیلترهای فعلی کلاینتی پیدا نشد.</td></tr>}
               </tbody>
             </table>
           </div>
