@@ -24,8 +24,6 @@ type Client = {
   manufacturer?: string;
   model?: string;
   serial_number?: string;
-  cpu?: string;
-  ram_mb?: number;
   disk_total_gb?: number;
 };
 
