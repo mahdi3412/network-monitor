@@ -400,7 +400,7 @@ export default function Home() {
     <main className="shell">
       <div className="topbar">
         <div className="brand">
-          <h1>Network Monitor</h1>
+          <h1>Network Monitor</h1><a className="refresh" href="/clients">مدیریت کلاینت‌ها و Inventory</a>
           <p>مرکز مانیتورینگ کلاینت‌ها و اعضای شبکه</p>
         </div>
         <button className="refresh" onClick={load}>
@@ -446,7 +446,7 @@ export default function Home() {
                   <tr key={c.agent_id}>
                     <td><span className={"status " + c.status}>{statusLabel(c.status)}</span></td>
                     <td>{c.ip || "-"}</td>
-                    <td><button className="link-button" onClick={() => openDetail(c.agent_id)}>{c.hostname || "-"}</button></td>
+                    <td><a className="link-button" href={"/clients/" + encodeURIComponent(c.agent_id)}>{c.hostname || "-"}</a></td>
                     <td>{[c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || "-"}</td>
                     <td>{c.personnel_id || "-"}</td>
                     <td>{c.os} {c.os_version}</td>

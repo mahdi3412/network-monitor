@@ -1,6 +1,6 @@
 {
   "name": "network-monitor-agent",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Network Monitor client agent",
   "main": "electron/main.js",
@@ -9,15 +9,22 @@
     "build": "electron-builder --win dir"
   },
   "devDependencies": {
-    "electron": "^28.0.0",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.1"
   },
   "build": {
     "appId": "local.networkmonitor.agent",
     "productName": "NetworkMonitorAgent",
-    "directories": { "output": "dist" },
-    "files": ["electron/**/*", "package.json"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
     "asar": true,
-    "win": { "target": "dir" }
+    "win": {
+      "target": "dir"
+    }
   }
 }

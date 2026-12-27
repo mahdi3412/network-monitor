@@ -1,13 +1,14 @@
-import sqlite3 from "sqlite3";
+// Node 24.15+ ships SQLite directly; no native addon or install script is required.
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import fs from "node:fs";
 
 const dataDir = path.join(process.cwd(), "data");
 fs.mkdirSync(dataDir, { recursive: true });
 
-const db = new sqlite3.Database(path.join(dataDir, "network-monitor.db"));
+const db = new DatabaseSync(path.join(dataDir, "network-monitor.db"));
 // در نوشتن هم‌زمان heartbeat ایجنت‌ها به‌جای خطای SQLITE_BUSY تا ۵ ثانیه صبر کن
-db.configure("busyTimeout", 5000);
+db.exec("PRAGMA busy_timeout=5000");
 // Serialize operations so a transaction cannot interleave with another request.
 let dbQueue: Promise<unknown> = Promise.resolve();
 let initialization: Promise<void> | null = null;
@@ -18,16 +19,27 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return current;
 }
 
+function normalizeParams(params: any[]): any[] {
+  // Match sqlite3's permissive binding behavior: absent values become SQL NULL,
+  // and boolean flags are stored as SQLite integers.
+  return params.map((value) => value === undefined ? null : typeof value === "boolean" ? Number(value) : value);
+}
+
 function rawAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (error, rows) => error ? reject(error) : resolve(rows as T[]));
-  });
+  try {
+    return Promise.resolve(db.prepare(sql).all(...normalizeParams(params)) as T[]);
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 function rawRun(sql: string, params: any[] = []): Promise<void> {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, (error) => error ? reject(error) : resolve());
-  });
+  try {
+    db.prepare(sql).run(...normalizeParams(params));
+    return Promise.resolve();
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 export function all<T = any>(sql: string, params: any[] = []): Promise<T[]> {
@@ -54,12 +66,10 @@ export function transaction(statements: Array<{ sql: string; params?: any[] }>):
 }
 
 export function runWithId(sql: string, params: any[] = []): Promise<number> {
-  return initDb().then(() => enqueue(() => new Promise((resolve, reject) => {
-    db.run(sql, params, function (error) {
-      if (error) reject(error);
-      else resolve(this.lastID);
-    });
-  })));
+  return initDb().then(() => enqueue(() => {
+    const result = db.prepare(sql).run(...normalizeParams(params));
+    return Promise.resolve(Number(result.lastInsertRowid));
+  }));
 }
 
 export function initDb(): Promise<void> {
@@ -172,6 +182,48 @@ export function initDb(): Promise<void> {
     last_sync TEXT NOT NULL
   )`);
 
+  // Detailed endpoint inventory is stored separately from heartbeat rows.
+  await rawRun(`CREATE TABLE IF NOT EXISTS hardware_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    component_type TEXT NOT NULL,
+    component_key TEXT NOT NULL,
+    name TEXT,
+    manufacturer TEXT,
+    model TEXT,
+    serial_number TEXT,
+    version TEXT,
+    capacity_bytes INTEGER,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    collected_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(agent_id, component_type, component_key)
+  )`);
+
+  await rawRun(`CREATE TABLE IF NOT EXISTS software_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    software_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT,
+    publisher TEXT,
+    install_date TEXT,
+    architecture TEXT,
+    install_location TEXT,
+    source TEXT,
+    collected_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(agent_id, software_key)
+  )`);
+
+  await rawRun(`CREATE TABLE IF NOT EXISTS endpoint_inventory_syncs (
+    agent_id TEXT NOT NULL,
+    inventory_type TEXT NOT NULL,
+    collected_at TEXT NOT NULL,
+    item_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(agent_id, inventory_type)
+  )`);
+
   const clients = await rawAll<any>("PRAGMA table_info(clients)");
   if (!clients.some((column) => column.name === "api_key_hash")) {
     await rawRun("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
@@ -257,6 +309,9 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_mac ON clients(mac)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_hostname ON clients(hostname)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_clients_personnel ON clients(personnel_id)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_inventory_agent_type ON hardware_inventory(agent_id,component_type)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_agent_name ON software_inventory(agent_id,name)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_name_version ON software_inventory(name,version)");
   // heartbeat با lower(username)=lower(?) جستجو می‌کند؛ ایندکس معمولی روی username استفاده نمی‌شود
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username_lower ON directory_users(lower(username))");
 

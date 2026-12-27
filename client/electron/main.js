@@ -5,6 +5,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const { execFile } = require("child_process");
 const dns = require("dns");
+const { refreshEndpointInventory } = require("./inventory");
 
 // نسخه از client/package.json خوانده می‌شود (نسخه فایل exe هم از همین‌جاست)
 let AGENT_VERSION = "2.0.0";
@@ -336,6 +337,14 @@ async function heartbeat() {
     }
     runtime.connected = true;
     runtime.lastSuccess = new Date().toISOString();
+    // Detailed inventory is sent separately so heartbeat remains small and responsive.
+    if (process.platform === "win32" && getKey()) {
+      refreshEndpointInventory({
+        serverUrl: c.serverUrl,
+        agentId: getAgentId(),
+        agentKey: getKey()
+      }).catch((error) => console.warn("endpoint inventory refresh failed:", error?.message || error));
+    }
   } catch (e) {
     runtime.connected = false;
     runtime.lastError = e?.message || "خطای ناشناخته";
