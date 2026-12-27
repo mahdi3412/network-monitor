@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { normalizeHardware, normalizeSoftware, validAgentKey } from "../app/api/endpoint-inventory/route";
+import { normalizeHardware, normalizeSoftware, validAgentKey } from "../lib/endpoint-inventory";
 
 test("hardware inventory keeps supported component types and preserves unknown capacity", () => {
   const rows = normalizeHardware([
