@@ -23,7 +23,7 @@ function dateText(value?: string | null) {
 function bytesText(value?: number | null) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return "—";
-  const units = ["B", "KB", "GB", "TB"];
+  const units = ["B", "KB", "MB", "GB", "TB"];
   let size = n, index = 0;
   while (size >= 1024 && index < units.length - 1) { size /= 1024; index++; }
   return size.toFixed(index ? 1 : 0) + " " + units[index];
