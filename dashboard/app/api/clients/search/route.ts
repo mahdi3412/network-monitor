@@ -66,8 +66,11 @@ export async function GET(req: Request) {
       "COALESCE(c.manufacturer,'')","COALESCE(c.model,'')","COALESCE(c.serial_number,'')"
     ];
     for (const term of terms) {
-      where.push("(" + columns.map((column) => "lower(" + column + ") LIKE ? ESCAPE '\\'").join(" OR ") + ")");
-      for (let i = 0; i < columns.length; i++) args.push(like(term.toLowerCase()));
+      const pattern = like(term.toLowerCase());
+      where.push("(" + columns.map((column) => "lower(" + column + ") LIKE ? ESCAPE '\\'").join(" OR ") +
+        " OR EXISTS (SELECT 1 FROM hardware_inventory h WHERE h.agent_id=c.agent_id AND (lower(COALESCE(h.name,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(h.manufacturer,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(h.model,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(h.serial_number,'')) LIKE ? ESCAPE '\\')))");
+      for (let i = 0; i < columns.length; i++) args.push(pattern);
+      for (let i = 0; i < 4; i++) args.push(pattern);
     }
 
     const status = params.get("status") || "all";
@@ -75,13 +78,21 @@ export async function GET(req: Request) {
     else if (status === "recent") { where.push("c.last_seen<? AND c.last_seen>=?"); args.push(cutoffs.online,cutoffs.recent); }
     else if (status === "offline") { where.push("c.last_seen<?"); args.push(cutoffs.recent); }
 
-    const textFilters: Array<[string,string]> = [
-      ["os","c.os_version"],["manufacturer","c.manufacturer"],["model","c.model"],
-      ["serial","c.serial_number"],["cpu","c.cpu"]
-    ];
-    for (const [key,column] of textFilters) {
+    const directTextFilters: Array<[string,string]> = [["os","c.os_version"],["cpu","c.cpu"]];
+    for (const [key,column] of directTextFilters) {
       const value = (params.get(key) || "").trim().slice(0,100);
       if (value) { where.push("lower(COALESCE(" + column + ",'')) LIKE ? ESCAPE '\\'"); args.push(like(value.toLowerCase())); }
+    }
+    const componentTextFilters: Array<[string,string]> = [
+      ["manufacturer","manufacturer"],["model","model"],["serial","serial_number"]
+    ];
+    for (const [key,column] of componentTextFilters) {
+      const value = (params.get(key) || "").trim().slice(0,100);
+      if (value) {
+        const pattern = like(value.toLowerCase());
+        where.push("(lower(COALESCE(c." + column + ",'')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM hardware_inventory h WHERE h.agent_id=c.agent_id AND lower(COALESCE(h." + column + ",'')) LIKE ? ESCAPE '\\'))");
+        args.push(pattern,pattern);
+      }
     }
 
     const numericFilters: Array<[string,string,">="|"<="]> = [
