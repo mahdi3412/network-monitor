@@ -1,13 +1,14 @@
-import sqlite3 from "sqlite3";
+// Node 24.15+ ships SQLite directly; no native addon or install script is required.
+const { DatabaseSync } = require("node:sqlite");
 import path from "node:path";
 import fs from "node:fs";
 
 const dataDir = path.join(process.cwd(), "data");
 fs.mkdirSync(dataDir, { recursive: true });
 
-const db = new sqlite3.Database(path.join(dataDir, "network-monitor.db"));
+const db = new DatabaseSync(path.join(dataDir, "network-monitor.db"));
 // در نوشتن هم‌زمان heartbeat ایجنت‌ها به‌جای خطای SQLITE_BUSY تا ۵ ثانیه صبر کن
-db.configure("busyTimeout", 5000);
+db.exec("PRAGMA busy_timeout=5000");
 // Serialize operations so a transaction cannot interleave with another request.
 let dbQueue: Promise<unknown> = Promise.resolve();
 let initialization: Promise<void> | null = null;
@@ -19,15 +20,20 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 function rawAll<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (error, rows) => error ? reject(error) : resolve(rows as T[]));
-  });
+  try {
+    return Promise.resolve(db.prepare(sql).all(...params) as T[]);
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 function rawRun(sql: string, params: any[] = []): Promise<void> {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, (error) => error ? reject(error) : resolve());
-  });
+  try {
+    db.prepare(sql).run(...params);
+    return Promise.resolve();
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 export function all<T = any>(sql: string, params: any[] = []): Promise<T[]> {
@@ -54,12 +60,10 @@ export function transaction(statements: Array<{ sql: string; params?: any[] }>):
 }
 
 export function runWithId(sql: string, params: any[] = []): Promise<number> {
-  return initDb().then(() => enqueue(() => new Promise((resolve, reject) => {
-    db.run(sql, params, function (error) {
-      if (error) reject(error);
-      else resolve(this.lastID);
-    });
-  })));
+  return initDb().then(() => enqueue(() => {
+    const result = db.prepare(sql).run(...params);
+    return Promise.resolve(Number(result.lastInsertRowid));
+  }));
 }
 
 export function initDb(): Promise<void> {
