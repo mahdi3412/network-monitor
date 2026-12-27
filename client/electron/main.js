@@ -262,7 +262,7 @@ async function loadHardware() {
 
 
 // Inventory is sent through a dedicated authenticated endpoint, not on every heartbeat.
-const FULL_HARDWARE_SCRIPT = String.raw\`
+const FULL_HARDWARE_SCRIPT = String.raw`
 $ErrorActionPreference='SilentlyContinue'
 $items=@()
 $cs=Get-CimInstance Win32_ComputerSystem
@@ -281,14 +281,14 @@ try{$t=Get-Tpm -ErrorAction Stop;if($t.TpmPresent){$items += [pscustomobject]@{c
 $os=Get-CimInstance Win32_OperatingSystem
 if($os){$items += [pscustomobject]@{componentType='os';componentKey='os';name=$os.Caption;manufacturer=$os.Manufacturer;model=$os.OSArchitecture;serialNumber=$null;version=$os.Version;capacityBytes=$null;details=@{buildNumber=$os.BuildNumber;installDate=$os.InstallDate;lastBootUpTime=$os.LastBootUpTime;windowsDirectory=$os.WindowsDirectory;systemDrive=$os.SystemDrive}}}
 ConvertTo-Json -InputObject @($items) -Depth 6 -Compress
-\`;
+`;
 
-const SOFTWARE_SCRIPT = String.raw\`
+const SOFTWARE_SCRIPT = String.raw`
 $ErrorActionPreference='SilentlyContinue'
-$roots=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
+$roots=@('HKLM:\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
 $apps=@(foreach($root in $roots){Get-ItemProperty -Path $root -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -and $_.SystemComponent -ne 1 -and $_.ParentKeyName -eq $null} | ForEach-Object {
   $installDate=$null
-  if($_.InstallDate -match '^\\d{8}
+  if($_.InstallDate -match '^\d{8}
 
 /* ---------- جمع‌آوری اطلاعات ---------- */
 
@@ -452,7 +452,7 @@ if (!gotLock) {
   [pscustomobject]@{softwareKey=([string]$root+'|'+[string]$_.PSChildName);name=[string]$_.DisplayName;version=[string]$_.DisplayVersion;publisher=[string]$_.Publisher;installDate=$installDate;architecture=$arch;installLocation=[string]$_.InstallLocation;source='windows-uninstall-registry'}
 }} | Sort-Object softwareKey -Unique | Select-Object -First 3000)
 ConvertTo-Json -InputObject @($apps) -Depth 4 -Compress
-\`;
+`;
 
 async function runInventoryScript(script, timeout = 60000) {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
