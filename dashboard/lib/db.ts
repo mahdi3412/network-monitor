@@ -1,5 +1,5 @@
 // Node 24.15+ ships SQLite directly; no native addon or install script is required.
-const { DatabaseSync } = require("node:sqlite");
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import fs from "node:fs";
 
