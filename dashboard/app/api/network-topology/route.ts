@@ -19,6 +19,7 @@ type SwitchRow = { switch_ip: string; sys_name: string; sys_descr: string; sys_o
 type SwitchPortRow = { switch_ip: string; mac: string; bridge_port: number; if_index: number | null; port_name: string; vlan_id: number; observed_at: string };
 type VlanRow = { switch_ip: string; vlan_id: number; name: string; observed_at: string };
 type SwitchNeighborRow = { switch_ip: string; local_port: string; protocol: string; remote_chassis_id: string; remote_system_name: string; remote_port_id: string; remote_port_description: string; observed_at: string };
+type SnmpProbeRow = { ip: string; status: string; last_attempt: string; sys_name: string };
 type TopologyNode = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
@@ -57,7 +58,7 @@ function deviceLabel(type: string, hostname: string | null, ip: string) {
 
 export async function GET() {
   await initDb();
-  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors, switches, switchPorts, vlans, switchNeighbors] = await Promise.all([
+  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors, switches, switchPorts, vlans, switchNeighbors, snmpProbes] = await Promise.all([
     all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,identity_diagnostics,services,method,last_seen,reachable,missed_scans
       FROM network_hosts ORDER BY last_seen DESC`),
     all<any>("SELECT agent_id,ip,mac,hostname,os,os_version,last_seen FROM clients ORDER BY last_seen DESC"),
@@ -69,7 +70,8 @@ export async function GET() {
     all<SwitchRow>("SELECT switch_ip,sys_name,sys_descr,sys_object_id,vendor,last_seen,evidence_json FROM network_switches ORDER BY last_seen DESC"),
     all<SwitchPortRow>("SELECT switch_ip,mac,bridge_port,if_index,port_name,vlan_id,observed_at FROM network_switch_ports ORDER BY switch_ip,vlan_id,port_name"),
     all<VlanRow>("SELECT switch_ip,vlan_id,name,observed_at FROM network_vlans ORDER BY switch_ip,vlan_id"),
-    all<SwitchNeighborRow>("SELECT switch_ip,local_port,protocol,remote_chassis_id,remote_system_name,remote_port_id,remote_port_description,observed_at FROM network_switch_neighbors ORDER BY switch_ip,local_port")
+    all<SwitchNeighborRow>("SELECT switch_ip,local_port,protocol,remote_chassis_id,remote_system_name,remote_port_id,remote_port_description,observed_at FROM network_switch_neighbors ORDER BY switch_ip,local_port"),
+    all<SnmpProbeRow>("SELECT ip,status,last_attempt,sys_name FROM network_snmp_probes ORDER BY last_attempt DESC")
   ]);
 
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
@@ -107,6 +109,8 @@ export async function GET() {
     identityGroups.set(key, group);
   }
 
+  const snmpProbeByIp = new Map<string, SnmpProbeRow>();
+  for (const probe of snmpProbes) if (!snmpProbeByIp.has(probe.ip)) snmpProbeByIp.set(probe.ip, probe);
   const representedAgentIds = new Set<string>();
   for (const [identity, group] of identityGroups) {
     const primary = group[0];
@@ -139,6 +143,10 @@ export async function GET() {
       }
       return acc;
     }, {});
+    for (const item of group) {
+      const probe = snmpProbeByIp.get(item.ip);
+      if (probe) diagnostics.snmpSwitch = probe.status === "switch" ? "success" : probe.status === "no-response" ? "no-response" : "snmp-responsive-not-switch";
+    }
     const evidence = Array.from(new Set([
       ...group.flatMap((item) => {
         const parsed = parseJson(item.evidence_json, {});
