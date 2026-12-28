@@ -5,7 +5,7 @@ import dns from "node:dns/promises";
 import { all, initDb, run, runWithId } from "./db";
 import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./network-ranges";
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
-import { cidrInfo, intToIp, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
+import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
@@ -442,7 +442,7 @@ async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt:
   }
 }
 
-export async function scanServerNetworks() {
+export async function scanServerNetworks(options: { subnet?: string } = {}) {
   if (state.scanning) {
     return { scannedRanges: 0, discoveredHosts: 0, skippedRanges: 0, runId: null, alreadyRunning: true, partial: false, cancelled: false };
   }
@@ -458,6 +458,12 @@ export async function scanServerNetworks() {
     await initDb();
     const cfg = await getEffectiveScanConfig();
     const plan = await buildPlan(cfg);
+    if (options.subnet) {
+      const selected = plan.ranges.filter((range) => range.subnet === options.subnet);
+      if (!selected.length) throw new Error("درخواست اسکن خارج از محدوده‌های مجاز یا خارج از برنامه فعلی است.");
+      plan.ranges = selected;
+      plan.totalHosts = selected.reduce((sum, range) => sum + range.hosts, 0);
+    }
     state.progress = {
       ...emptyProgress(), phase: "scanning", totalRanges: plan.ranges.length,
       totalHosts: plan.totalHosts
@@ -588,6 +594,75 @@ export async function scanServerNetworks() {
     state.progress.phase = "error";
     state.progress.currentRange = null;
     console.error("server network discovery failed", error);
+    throw error;
+  } finally {
+    state.scanning = false;
+    state.cancelRequested = false;
+  }
+}
+
+export async function scanServerHost(ip: string) {
+  if (state.scanning) return { ok: false, alreadyRunning: true, found: false };
+  if (net.isIP(ip) === 0) throw new Error("IP address is invalid.");
+  state.scanning = true;
+  state.cancelRequested = false;
+  state.startedAt = new Date().toISOString();
+  state.progress = { ...emptyProgress(), phase: "planning", totalRanges: 1, totalHosts: 1 };
+  let runId: number | null = null;
+  try {
+    await initDb();
+    const cfg = await getEffectiveScanConfig();
+    const plan = await buildPlan(cfg);
+    const version = net.isIP(ip);
+    let subnet = "";
+    if (version === 4) {
+      const value = ipToInt(ip);
+      const matching = plan.ranges.find((range) => {
+        const info = cidrInfo(range.subnet);
+        return info && value !== null && value > info.network && value < info.broadcast;
+      });
+      if (!matching) throw new Error("IP خارج از Subnetهای مجاز و برنامه‌ریزی‌شده است.");
+      subnet = matching.subnet;
+    } else {
+      const neighbors = await getIpv6NeighborTable();
+      if (!neighbors.some((item) => item.ip.toLowerCase() === ip.toLowerCase())) {
+        throw new Error("اسکن IPv6 فقط برای همسایه‌هایی مجاز است که در Neighbor Cache سیستم‌عامل ثبت شده‌اند.");
+      }
+    }
+    const directoryByIp = await loadDirectoryByIp();
+    const gatewayIps = new Set(await detectDefaultGatewayIps());
+    const arp = version === 4 ? await getArpTable() : new Map<string,string>();
+    const latencyMs = cfg.profile === "passive" ? null : await ping(ip);
+    const tcpDiscovered = cfg.profile === "full" && latencyMs === null && !arp.has(ip)
+      ? await tcpConnectDiscovery(ip) : false;
+    const ipv6Neighbor = version === 6 ? (await getIpv6NeighborTable()).find((item) => item.ip.toLowerCase() === ip.toLowerCase()) : null;
+    if (latencyMs === null && !arp.has(ip) && !tcpDiscovered && !ipv6Neighbor) {
+      state.progress.phase = "completed";
+      return { ok: true, found: false, ip, reason: "no-discovery-evidence" };
+    }
+    runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
+    const host = await describeHost(ip, latencyMs, cfg, arp, directoryByIp, gatewayIps, tcpDiscovered);
+    if (ipv6Neighbor && !host.mac) host.mac = ipv6Neighbor.mac;
+    if (version === 6 && ipv6Neighbor) host.diagnostics.ipv6Neighbor = ipv6Neighbor.state.toLowerCase();
+    const now = new Date().toISOString();
+    const identityKey = host.mac ? "mac:" + host.mac.toLowerCase().replace(/[^0-9a-f]/g, "") : "ip:" + ip;
+    const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
+    const existing = await all<{ subnet: string | null }>("SELECT subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
+    subnet = subnet || existing[0]?.subnet || "";
+    await run(UPSERT_HOST, [
+      SERVER_ID, ip, host.hostname, host.username, host.mac, "server-rescan", subnet, host.method,
+      JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now,
+      previous[0]?.last_seen || now, now, host.vendor, host.confidence,
+      JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }), identityKey
+    ]);
+    await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      [runId, identityKey, SERVER_ID, ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics })]);
+    await persistRunResult(runId, "success", 1, 1, 0);
+    state.progress = { ...state.progress, phase: "completed", scannedHosts: 1, discoveredHosts: 1, completedRanges: 1, percent: 100, currentRange: null };
+    return { ok: true, found: true, ip, hostname: host.hostname, deviceType: host.deviceType, confidence: host.confidence, runId };
+  } catch (error) {
+    if (runId !== null) await persistRunResult(runId, "error", 0, 0, 0, error).catch(() => {});
+    state.progress.phase = "error";
     throw error;
   } finally {
     state.scanning = false;
