@@ -154,6 +154,18 @@ export function initDb(): Promise<void> {
     UNIQUE(agent_id, ip)
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_type TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    description TEXT,
+    agent_id TEXT,
+    ip TEXT,
+    created_at TEXT NOT NULL,
+    acknowledged_at TEXT
+  )`);
+
   await rawRun(`CREATE TABLE IF NOT EXISTS directory_computers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
@@ -295,6 +307,8 @@ export function initDb(): Promise<void> {
   for (const sql of additions) await rawRun(sql);
   await rawRun("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_created_at ON network_events(created_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_ranges_last_seen ON network_ranges(last_seen)");
