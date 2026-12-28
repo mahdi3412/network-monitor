@@ -671,6 +671,12 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         const localArp = await getArpTable();
         for (const item of localByIp.values()) {
           if (expired()) break;
+          const value = ipToInt(item.ip);
+          const inSelectedScope = value !== null && plan.ranges.some((range) => {
+            const info = cidrInfo(range.subnet);
+            return info && value > info.network && value < info.broadcast;
+          });
+          if (!inSelectedScope) continue;
           const mac = item.mac || localArp.get(item.ip) || "";
           const classification = classifyDevice({ hostname: item.hostname, mac, services: item.services, mdnsServices: item.services });
           const now = new Date().toISOString();
