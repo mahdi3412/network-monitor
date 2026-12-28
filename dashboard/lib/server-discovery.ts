@@ -586,46 +586,49 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       if (result.partial) partial = true;
     }
 
-    // Multicast discovery is deliberately bounded to one mDNS query and one SSDP M-SEARCH per run.
-    // It is disabled in passive mode; it never sweeps multicast groups or arbitrary ports.
-    if (!expired() && cfg.profile !== "passive") {
+    // Multicast probes are one-shot and disabled in Passive; IPv6 neighbor cache is read-only in every profile.
+    if (!expired()) {
       const [mdnsRecords, ssdpRecords, neighborTable] = await Promise.all([
-        discoverMdns(), discoverSsdp(), getIpv6NeighborTable()
+        cfg.profile === "passive" ? Promise.resolve([]) : discoverMdns(),
+        cfg.profile === "passive" ? Promise.resolve([]) : discoverSsdp(),
+        getIpv6NeighborTable()
       ]);
-      const localByIp = new Map<string, { ip: string; hostname: string; mac: string; services: string[]; methods: string[]; evidence: string[] }>();
-      for (const item of [...mdnsRecords, ...ssdpRecords]) {
-        const current = localByIp.get(item.ip) || { ip: item.ip, hostname: "", mac: "", services: [], methods: [], evidence: [] };
-        current.hostname ||= item.hostname;
-        current.mac ||= item.mac;
-        current.services = Array.from(new Set([...current.services, ...item.services]));
-        current.methods = Array.from(new Set([...current.methods, item.method]));
-        current.evidence = Array.from(new Set([...current.evidence, ...item.evidence]));
-        localByIp.set(item.ip, current);
-      }
-      const localArp = await getArpTable();
-      for (const item of localByIp.values()) {
-        if (expired()) break;
-        const mac = item.mac || localArp.get(item.ip) || "";
-        const classification = classifyDevice({ hostname: item.hostname, mac, services: item.services, mdnsServices: item.services });
-        const now = new Date().toISOString();
-        const stableMac = stableMacIdentity(mac);
-        const identityKey = stableMac ? "mac:" + stableMac : "ip:" + item.ip;
-        const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, item.ip]);
-        if (!previous.length) {
-          await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-            ["device_discovered", "info", "دستگاه با کشف محلی mDNS/SSDP شناسایی شد", [item.hostname || item.ip, item.methods.join("+"), item.services.join(", ")].filter(Boolean).join(" · "), SERVER_ID, item.ip, now]);
+      if (cfg.profile !== "passive") {
+        const localByIp = new Map<string, { ip: string; hostname: string; mac: string; services: string[]; methods: string[]; evidence: string[] }>();
+        for (const item of [...mdnsRecords, ...ssdpRecords]) {
+          const current = localByIp.get(item.ip) || { ip: item.ip, hostname: "", mac: "", services: [], methods: [], evidence: [] };
+          current.hostname ||= item.hostname;
+          current.mac ||= item.mac;
+          current.services = Array.from(new Set([...current.services, ...item.services]));
+          current.methods = Array.from(new Set([...current.methods, item.method]));
+          current.evidence = Array.from(new Set([...current.evidence, ...item.evidence]));
+          localByIp.set(item.ip, current);
         }
-        await run(UPSERT_HOST, [
-          SERVER_ID, item.ip, item.hostname, "", mac, "multicast", "", item.methods.join("+"),
-          JSON.stringify({ mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed", icmp: "not-probed" }),
-          classification.deviceType, JSON.stringify(item.services), null, 1, now, now, now,
-          classification.vendor, classification.confidence,
-          JSON.stringify({ methods: item.methods, evidence: item.evidence, diagnostics: { mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed" } }),
-          identityKey
-        ]);
-        await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-          [runId, identityKey, SERVER_ID, item.ip, mac, item.hostname, classification.deviceType, JSON.stringify(item.services), "", classification.confidence, JSON.stringify({ methods: item.methods, evidence: item.evidence })]);
-        discoveredHosts += previous.length ? 0 : 1;
+        const localArp = await getArpTable();
+        for (const item of localByIp.values()) {
+          if (expired()) break;
+          const mac = item.mac || localArp.get(item.ip) || "";
+          const classification = classifyDevice({ hostname: item.hostname, mac, services: item.services, mdnsServices: item.services });
+          const now = new Date().toISOString();
+          const stableMac = stableMacIdentity(mac);
+          const identityKey = stableMac ? "mac:" + stableMac : "ip:" + item.ip;
+          const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, item.ip]);
+          if (!previous.length) {
+            await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+              ["device_discovered", "info", "دستگاه با کشف محلی mDNS/SSDP شناسایی شد", [item.hostname || item.ip, item.methods.join("+"), item.services.join(", ")].filter(Boolean).join(" · "), SERVER_ID, item.ip, now]);
+          }
+          await run(UPSERT_HOST, [
+            SERVER_ID, item.ip, item.hostname, "", mac, "multicast", "", item.methods.join("+"),
+            JSON.stringify({ mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed", icmp: "not-probed" }),
+            classification.deviceType, JSON.stringify(item.services), null, 1, now, now, now,
+            classification.vendor, classification.confidence,
+            JSON.stringify({ methods: item.methods, evidence: item.evidence, diagnostics: { mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed" } }),
+            identityKey
+          ]);
+          await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            [runId, identityKey, SERVER_ID, item.ip, mac, item.hostname, classification.deviceType, JSON.stringify(item.services), "", classification.confidence, JSON.stringify({ methods: item.methods, evidence: item.evidence })]);
+          discoveredHosts += previous.length ? 0 : 1;
+        }
       }
 
       // IPv6 neighbor cache is passive OS evidence; no IPv6 range sweep is performed.
