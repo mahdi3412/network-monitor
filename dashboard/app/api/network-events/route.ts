@@ -12,7 +12,7 @@ function json(value: unknown, status = 200) {
 export async function GET(request: Request) {
   await initDb();
   const url = new URL(request.url);
-  const limit = Math.max(1, Math.min(200, Number(url.searchParams.get("limit") || 100) || 100));
+  const limit = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get("limit") || 100) || 100)));
   const filter = url.searchParams.get("status") === "open" ? "WHERE acknowledged_at IS NULL" : "";
   const events = await all<any>(
     `SELECT id,event_type,severity,title,description,agent_id,ip,created_at,acknowledged_at
