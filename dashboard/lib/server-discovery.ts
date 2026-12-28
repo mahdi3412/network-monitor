@@ -780,6 +780,12 @@ export async function scanServerHost(ip: string) {
       host.method = "ipv6-neighbor" + (latencyMs === null ? "" : "+icmp") + (tcpDiscovered ? "+tcp-connect" : "");
       host.diagnostics.arp = "not-applicable";
       host.diagnostics.ipv6Neighbor = ipv6Neighbor.state.toLowerCase();
+      host.vendor = lookupMacVendor(host.mac);
+      const classification = classifyDevice({ method: host.method, hostname: host.hostname, mac: host.mac, vendor: host.vendor, services: host.services });
+      host.deviceType = classification.deviceType;
+      host.confidence = classification.confidence;
+      host.evidence = classification.evidence;
+      host.diagnostics.deviceClassification = classification.confidence >= 0.75 ? "high-confidence" : classification.confidence >= 0.5 ? "medium-confidence" : "low-confidence";
     }
     const now = new Date().toISOString();
     const stableMac = stableMacIdentity(host.mac);
