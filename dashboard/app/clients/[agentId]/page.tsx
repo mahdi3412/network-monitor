@@ -10,6 +10,7 @@ type SoftwareItem = Record<string, any>;
 const TABS = [
   ["overview", "نمای کلی"],
   ["hardware", "سخت‌افزار"],
+  ["peripherals", "اتصالات جانبی"],
   ["software", "نرم‌افزارها"],
   ["network", "شبکه"],
   ["history", "تاریخچه"]
@@ -96,9 +97,30 @@ export default function ClientDetailPage() {
     (acc[key] ||= []).push(item);
     return acc;
   }, {});
+  const peripheralTypes = new Set(["printer", "keyboard", "mouse"]);
+  const peripheralGroups = Object.fromEntries(
+    Object.entries(hardwareGroups).filter(([key]) => peripheralTypes.has(key))
+  );
+  const coreHardwareGroups = Object.fromEntries(
+    Object.entries(hardwareGroups).filter(([key]) => !peripheralTypes.has(key))
+  );
+  const groupLabels: Record<string, string> = {
+    system: "مشخصات دستگاه", cpu: "پردازنده", baseboard: "مادربرد", bios: "BIOS",
+    memory: "حافظه RAM", disk: "دیسک‌ها", partition: "درایوها", gpu: "کارت گرافیک",
+    network: "کارت‌های شبکه", monitor: "نمایشگر", battery: "باتری", tpm: "TPM",
+    os: "سیستم‌عامل", printer: "پرینترها", keyboard: "کیبوردها", mouse: "ماوس‌ها"
+  };
 
   return (
     <main className="shell">
+      <style>{`
+        .inventory-group{border:1px solid var(--border,#d9deea);border-radius:10px;margin:10px 0;overflow:hidden}
+        .inventory-group>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;list-style-position:inside}
+        .inventory-group[open]>summary{border-bottom:1px solid var(--border,#d9deea)}
+        .inventory-group>summary span{opacity:.7;font-size:12px}
+        .inventory-extra{min-width:220px;padding:8px;display:grid;gap:6px}
+        .inventory-extra pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px;max-height:220px;overflow:auto;font-size:11px}
+      `}</style>
       <div className="topbar">
         <div className="brand">
           <h1>{client.hostname || "کلاینت"}</h1>
@@ -157,24 +179,57 @@ export default function ClientDetailPage() {
         {tab === "hardware" && (
           <>
             <div className="detail-head">
-              <div><h2>Inventory سخت‌افزار</h2><p className="muted">آخرین جمع‌آوری: {dateText(sync.hardware?.collectedAt)}</p></div>
+              <div><h2>سخت‌افزار اصلی ({Object.values(coreHardwareGroups).reduce((n, rows) => n + rows.length, 0)})</h2><p className="muted">آخرین جمع‌آوری: {dateText(sync.hardware?.collectedAt)}</p></div>
               <a className="refresh" href={"/api/clients/export?format=hardware&agentId=" + encodeURIComponent(agentId)}>CSV سخت‌افزار</a>
             </div>
-            {Object.entries(hardwareGroups).map(([group,items]) => (
-              <div key={group}>
-                <h3>{group.toUpperCase()} ({items.length})</h3>
+            <div className="detail-grid compact">
+              <div><b>پردازنده و مادربرد</b><span>{(coreHardwareGroups.cpu?.length || 0) + (coreHardwareGroups.baseboard?.length || 0)}</span></div>
+              <div><b>حافظه و ذخیره‌سازی</b><span>{(coreHardwareGroups.memory?.length || 0) + (coreHardwareGroups.disk?.length || 0) + (coreHardwareGroups.partition?.length || 0)}</span></div>
+              <div><b>شبکه و نمایشگر</b><span>{(coreHardwareGroups.network?.length || 0) + (coreHardwareGroups.monitor?.length || 0)}</span></div>
+            </div>
+            {Object.entries(coreHardwareGroups).map(([group,items]) => (
+              <details className="inventory-group" key={group}>
+                <summary><b>{groupLabels[group] || group}</b><span>{items.length} مورد</span></summary>
                 <div className="table-wrap"><table className="table">
-                  <thead><tr><th>نام</th><th>سازنده</th><th>مدل</th><th>سریال</th><th>نسخه</th><th>ظرفیت</th><th>جزئیات</th></tr></thead>
+                  <thead><tr><th>نام / مشخصات</th><th>سازنده</th><th>مدل</th><th>ظرفیت</th><th>اطلاعات تکمیلی</th></tr></thead>
                   <tbody>{items.map((item) => <tr key={item.component_key}>
-                    <td>{item.name || "—"}</td><td>{item.manufacturer || "—"}</td><td>{item.model || "—"}</td><td>{item.serial_number || "—"}</td><td>{item.version || "—"}</td><td>{bytesText(item.capacity_bytes)}</td><td><details><summary>نمایش</summary><pre dir="ltr">{detailsText(item.details_json)}</pre></details></td>
+                    <td>{item.name || "—"}</td><td>{item.manufacturer || "—"}</td><td>{item.model || "—"}</td><td>{bytesText(item.capacity_bytes)}</td>
+                    <td><details><summary>جزئیات</summary><div className="inventory-extra"><span>سریال: {item.serial_number || "—"}</span><span>نسخه: {item.version || "—"}</span><pre dir="ltr">{detailsText(item.details_json)}</pre></div></details></td>
                   </tr>)}</tbody>
                 </table></div>
-              </div>
+              </details>
             ))}
-            {!hardware.length && <p className="muted">هنوز اطلاعات سخت‌افزار از Agent دریافت نشده است. Agent جدید باید اجرا شود.</p>}
+            {!hardware.length && <p className="muted">هنوز اطلاعات سخت‌افزار از Agent دریافت نشده است.</p>}
           </>
         )}
 
+        {tab === "peripherals" && (
+          <>
+            <div className="detail-head">
+              <div><h2>اتصالات جانبی ({Object.values(peripheralGroups).reduce((n, rows) => n + rows.length, 0)})</h2><p className="muted">پرینتر، کیبورد و ماوس شناسایی‌شده در آخرین جمع‌آوری سخت‌افزار</p></div>
+              <a className="refresh" href={"/api/clients/export?format=hardware&agentId=" + encodeURIComponent(agentId)}>CSV تجهیزات</a>
+            </div>
+            {Object.entries(peripheralGroups).map(([group,items]) => (
+              <details className="inventory-group" key={group} open>
+                <summary><b>{groupLabels[group] || group}</b><span>{items.length} مورد</span></summary>
+                <div className="table-wrap"><table className="table">
+                  <thead><tr><th>نام دستگاه</th><th>سازنده</th><th>مدل / درایور</th><th>وضعیت و پورت</th><th>جزئیات</th></tr></thead>
+                  <tbody>{items.map((item) => {
+                    let detail: Record<string, any> = {};
+                    try { detail = JSON.parse(item.details_json || "{}"); } catch {}
+                    return <tr key={item.component_key}>
+                      <td>{item.name || "—"}</td><td>{item.manufacturer || "—"}</td><td>{item.model || "—"}</td>
+                      <td>{detail.port || detail.status || "—"}</td>
+                      <td><details><summary>مشخصات</summary><div className="inventory-extra"><span>سریال: {item.serial_number || "—"}</span><span>نسخه درایور: {item.version || "—"}</span><pre dir="ltr">{detailsText(item.details_json)}</pre></div></details></td>
+                    </tr>;
+                  })}</tbody>
+                </table></div>
+              </details>
+            ))}
+            {!Object.keys(peripheralGroups).length && <p className="muted">هنوز پرینتر، کیبورد یا ماوسی از Agent دریافت نشده است. پس از به‌روزرسانی Agent، جمع‌آوری انجام می‌شود.</p>}
+          </>
+        )}
+        
         {tab === "software" && (
           <>
             <div className="detail-head">
