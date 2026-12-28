@@ -4,7 +4,7 @@ import net from "node:net";
 import dns from "node:dns/promises";
 import { all, initDb, run, runWithId } from "./db";
 import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./network-ranges";
-import { detectServerRanges } from "./server-network";
+import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, planRanges, scanConfig, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
 import { mergeProbeResultsWithArp } from "./discovery-utils";
@@ -246,7 +246,8 @@ async function describeHost(
   latencyMs: number | null,
   cfg: ScanConfig,
   arp: Map<string, string>,
-  directoryByIp: DirectoryByIp
+  directoryByIp: DirectoryByIp,
+  gatewayIps: Set<string>
 ): Promise<Found> {
   let hostname = await reverseLookup(ip);
   let username = "";
@@ -291,6 +292,7 @@ async function describeHost(
     diagnostics.directoryIp = directory ? "success" : "none";
   }
 
+  if (gatewayIps.has(ip)) deviceType = "gateway";
   return { ip, latencyMs, hostname, username, mac, services, deviceType, method, diagnostics };
 }
 
@@ -347,6 +349,7 @@ async function scanRange(
   subnet: string,
   cfg: ScanConfig,
   directoryByIp: DirectoryByIp,
+  gatewayIps: Set<string>,
   expired: () => boolean,
   onProgress: (scanned: number, found: number) => void
 ) {
@@ -380,7 +383,7 @@ async function scanRange(
       alive,
       Math.max(2, Math.floor(cfg.parallelPings / 2)),
       cfg.batchDelayMs,
-      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp),
+      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps),
       expired
     );
 
@@ -461,6 +464,7 @@ export async function scanServerNetworks() {
       totalHosts: plan.totalHosts
     };
     const directoryByIp = await loadDirectoryByIp();
+    const gatewayIps = new Set(await detectDefaultGatewayIps());
 
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
 
@@ -486,7 +490,7 @@ export async function scanServerNetworks() {
       }
       scannedRanges += 1;
       state.progress.currentRange = range.subnet;
-      const result = await scanRange(range.subnet, cfg, directoryByIp, expired, (scanned, found) => {
+      const result = await scanRange(range.subnet, cfg, directoryByIp, gatewayIps, expired, (scanned, found) => {
         state.progress.scannedHosts += scanned;
         state.progress.discoveredHosts += found;
         state.progress.percent = state.progress.totalHosts
