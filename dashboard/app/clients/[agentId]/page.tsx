@@ -10,6 +10,7 @@ type SoftwareItem = Record<string, any>;
 const TABS = [
   ["overview", "نمای کلی"],
   ["hardware", "سخت‌افزار"],
+  ["peripherals", "اتصالات جانبی"],
   ["software", "نرم‌افزارها"],
   ["network", "شبکه"],
   ["history", "تاریخچه"]
@@ -47,6 +48,12 @@ export default function ClientDetailPage() {
   const [sync, setSync] = useState<Record<string, any>>({});
   const [tab, setTab] = useState<string>("overview");
   const [softwareQuery, setSoftwareQuery] = useState("");
+  const [hardwareQuery, setHardwareQuery] = useState("");
+  const [hardwareTypeFilter, setHardwareTypeFilter] = useState("all");
+  const [peripheralTypeFilter, setPeripheralTypeFilter] = useState("all");
+  const [hardwareManufacturerFilter, setHardwareManufacturerFilter] = useState("all");
+  const [softwarePublisherFilter, setSoftwarePublisherFilter] = useState("all");
+  const [softwareArchitectureFilter, setSoftwareArchitectureFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -78,27 +85,73 @@ export default function ClientDetailPage() {
 
   useEffect(() => { load(); }, [agentId]);
 
+  const searchText = (value: unknown) => String(value ?? "").normalize("NFKC").toLocaleLowerCase();
+  const matchesQuery = (values: unknown[], query: string) => {
+    const terms = searchText(query).trim().split(/\\s+/).filter(Boolean);
+    if (!terms.length) return true;
+    const haystack = values.map(searchText).join(" ");
+    return terms.every((term) => haystack.includes(term));
+  };
+  const hardwareManufacturers = useMemo(() => [...new Set(hardware.map((item) => String(item.manufacturer || "").trim()).filter(Boolean))].sort(), [hardware]);
+  const softwarePublishers = useMemo(() => [...new Set(software.map((item) => String(item.publisher || "").trim()).filter(Boolean))].sort(), [software]);
+  const softwareArchitectures = useMemo(() => [...new Set(software.map((item) => String(item.architecture || "").trim()).filter(Boolean))].sort(), [software]);
+  const hardwareGroups = useMemo(() => hardware.reduce<Record<string, HardwareItem[]>>((acc, item) => {
+    const key = String(item.component_type || "other");
+    (acc[key] ||= []).push(item);
+    return acc;
+  }, {}), [hardware]);
+  const peripheralTypes = new Set(["printer", "keyboard", "mouse"]);
+  const peripheralGroups = useMemo(() => Object.fromEntries(
+    Object.entries(hardwareGroups).filter(([key]) => peripheralTypes.has(key))
+  ), [hardwareGroups]);
+  const coreHardwareGroups = useMemo(() => Object.fromEntries(
+    Object.entries(hardwareGroups).filter(([key]) => !peripheralTypes.has(key))
+  ), [hardwareGroups]);
+  const groupLabels: Record<string, string> = {
+    system: "مشخصات دستگاه", cpu: "پردازنده", baseboard: "مادربرد", bios: "BIOS",
+    memory: "حافظه RAM", disk: "دیسک‌ها", partition: "درایوها", gpu: "کارت گرافیک",
+    network: "کارت‌های شبکه", monitor: "نمایشگر", battery: "باتری", tpm: "TPM",
+    os: "سیستم‌عامل", printer: "پرینترها", keyboard: "کیبوردها", mouse: "ماوس‌ها"
+  };
+  const filteredCoreHardware = useMemo<Record<string, HardwareItem[]>>(() => Object.fromEntries(Object.entries(coreHardwareGroups).map(([group, items]) => [group, items.filter((item) => {
+    if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
+    if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
+    return matchesQuery([item.component_type,item.name,item.manufacturer,item.model,item.serial_number,item.version,item.capacity_bytes,item.details_json], hardwareQuery);
+  })]).filter(([, items]) => items.length > 0)), [coreHardwareGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
+  const filteredPeripheralGroups = useMemo<Record<string, HardwareItem[]>>(() => Object.fromEntries(Object.entries(peripheralGroups).map(([group, items]) => [group, items.filter((item) => {
+    if (peripheralTypeFilter !== "all" && group !== peripheralTypeFilter) return false;
+    if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
+    return matchesQuery([item.name,item.manufacturer,item.model,item.serial_number,item.version,item.details_json], hardwareQuery);
+  })]).filter(([, items]) => items.length > 0)), [peripheralGroups, hardwareQuery, peripheralTypeFilter, hardwareManufacturerFilter]);
   const filteredSoftware = useMemo(() => {
-    const q = softwareQuery.trim().toLowerCase();
-    if (!q) return software;
-    return software.filter((item) =>
-      [item.name,item.version,item.publisher,item.architecture].join(" ").toLowerCase().includes(q)
-    );
-  }, [software, softwareQuery]);
+    const q = softwareQuery.trim().toLocaleLowerCase();
+    return software.filter((item) => {
+      if (softwarePublisherFilter !== "all" && item.publisher !== softwarePublisherFilter) return false;
+      if (softwareArchitectureFilter !== "all" && item.architecture !== softwareArchitectureFilter) return false;
+      return matchesQuery([item.name,item.version,item.publisher,item.architecture,item.install_date,item.install_location,item.source], q);
+    });
+  }, [software, softwareQuery, softwarePublisherFilter, softwareArchitectureFilter]);
 
   if (loading && !client) return <main className="shell"><section className="card">در حال دریافت اطلاعات کلاینت...</section></main>;
   if (error && !client) return <main className="shell"><section className="card"><p>{error}</p><button className="refresh" onClick={() => router.push("/")}>بازگشت</button></section></main>;
   if (!client) return null;
 
   const statusLabel = client.status === "online" ? "آنلاین" : client.status === "recent" ? "اخیراً دیده‌شده" : "آفلاین";
-  const hardwareGroups = hardware.reduce<Record<string, HardwareItem[]>>((acc, item) => {
-    const key = String(item.component_type || "other");
-    (acc[key] ||= []).push(item);
-    return acc;
-  }, {});
+
 
   return (
     <main className="shell">
+      <style>{`
+        .inventory-group{border:1px solid var(--border,#d9deea);border-radius:10px;margin:10px 0;overflow:hidden}
+        .inventory-group>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;list-style-position:inside}
+        .inventory-group[open]>summary{border-bottom:1px solid var(--border,#d9deea)}
+        .inventory-group>summary span{opacity:.7;font-size:12px}
+        .inventory-extra{min-width:220px;padding:8px;display:grid;gap:6px}
+        .inventory-extra pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px;max-height:220px;overflow:auto;font-size:11px}
+        .inventory-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;padding:12px;border:1px solid var(--border,#d9deea);border-radius:10px}
+        .inventory-filters input,.inventory-filters select{min-width:170px;flex:1}
+        .inventory-filter-count{font-size:12px;opacity:.7;white-space:nowrap}
+      `}</style>
       <div className="topbar">
         <div className="brand">
           <h1>{client.hostname || "کلاینت"}</h1>
@@ -157,31 +210,84 @@ export default function ClientDetailPage() {
         {tab === "hardware" && (
           <>
             <div className="detail-head">
-              <div><h2>Inventory سخت‌افزار</h2><p className="muted">آخرین جمع‌آوری: {dateText(sync.hardware?.collectedAt)}</p></div>
+              <div><h2>سخت‌افزار اصلی ({Object.values(coreHardwareGroups).reduce((n, rows) => n + rows.length, 0)})</h2><p className="muted">آخرین جمع‌آوری: {dateText(sync.hardware?.collectedAt)}</p></div>
               <a className="refresh" href={"/api/clients/export?format=hardware&agentId=" + encodeURIComponent(agentId)}>CSV سخت‌افزار</a>
             </div>
-            {Object.entries(hardwareGroups).map(([group,items]) => (
-              <div key={group}>
-                <h3>{group.toUpperCase()} ({items.length})</h3>
+            <div className="detail-grid compact">
+              <div><b>پردازنده و مادربرد</b><span>{(coreHardwareGroups.cpu?.length || 0) + (coreHardwareGroups.baseboard?.length || 0)}</span></div>
+              <div><b>حافظه و ذخیره‌سازی</b><span>{(coreHardwareGroups.memory?.length || 0) + (coreHardwareGroups.disk?.length || 0) + (coreHardwareGroups.partition?.length || 0)}</span></div>
+              <div><b>شبکه و نمایشگر</b><span>{(coreHardwareGroups.network?.length || 0) + (coreHardwareGroups.monitor?.length || 0)}</span></div>
+            </div>
+            <div className="inventory-filters">
+              <input value={hardwareQuery} onChange={(e) => setHardwareQuery(e.target.value)} placeholder="جستجو در نام، مدل، سازنده، سریال و جزئیات..." aria-label="جستجوی سخت‌افزار" />
+              <select value={hardwareTypeFilter} onChange={(e) => setHardwareTypeFilter(e.target.value)}><option value="all">همه دسته‌ها</option>{Object.keys(coreHardwareGroups).sort().map((key) => <option key={key} value={key}>{groupLabels[key] || key}</option>)}</select>
+              <select value={hardwareManufacturerFilter} onChange={(e) => setHardwareManufacturerFilter(e.target.value)}><option value="all">همه سازندگان</option>{hardwareManufacturers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <button className="refresh" onClick={() => {setHardwareQuery("");setHardwareTypeFilter("all");setHardwareManufacturerFilter("all");}}>پاک‌کردن فیلترها</button>
+              <span className="inventory-filter-count">{Object.values(filteredCoreHardware).reduce((n, rows) => n + rows.length, 0)} نتیجه</span>
+            </div>
+            {Object.entries(filteredCoreHardware).map(([group,items]) => (
+              <details className="inventory-group" key={group}>
+                <summary><b>{groupLabels[group] || group}</b><span>{items.length} مورد</span></summary>
                 <div className="table-wrap"><table className="table">
-                  <thead><tr><th>نام</th><th>سازنده</th><th>مدل</th><th>سریال</th><th>نسخه</th><th>ظرفیت</th><th>جزئیات</th></tr></thead>
+                  <thead><tr><th>نام / مشخصات</th><th>سازنده</th><th>مدل</th><th>ظرفیت</th><th>اطلاعات تکمیلی</th></tr></thead>
                   <tbody>{items.map((item) => <tr key={item.component_key}>
-                    <td>{item.name || "—"}</td><td>{item.manufacturer || "—"}</td><td>{item.model || "—"}</td><td>{item.serial_number || "—"}</td><td>{item.version || "—"}</td><td>{bytesText(item.capacity_bytes)}</td><td><details><summary>نمایش</summary><pre dir="ltr">{detailsText(item.details_json)}</pre></details></td>
+                    <td>{item.name || "—"}</td><td>{item.manufacturer || "—"}</td><td>{item.model || "—"}</td><td>{bytesText(item.capacity_bytes)}</td>
+                    <td><details><summary>جزئیات</summary><div className="inventory-extra"><span>سریال: {item.serial_number || "—"}</span><span>نسخه: {item.version || "—"}</span><pre dir="ltr">{detailsText(item.details_json)}</pre></div></details></td>
                   </tr>)}</tbody>
                 </table></div>
-              </div>
+              </details>
             ))}
-            {!hardware.length && <p className="muted">هنوز اطلاعات سخت‌افزار از Agent دریافت نشده است. Agent جدید باید اجرا شود.</p>}
+            {!hardware.length && <p className="muted">هنوز اطلاعات سخت‌افزار از Agent دریافت نشده است.</p>}
           </>
         )}
 
+        {tab === "peripherals" && (
+          <>
+            <div className="detail-head">
+              <div><h2>اتصالات جانبی ({Object.values(peripheralGroups).reduce((n, rows) => n + rows.length, 0)})</h2><p className="muted">پرینتر، کیبورد و ماوس شناسایی‌شده در آخرین جمع‌آوری سخت‌افزار</p></div>
+              <a className="refresh" href={"/api/clients/export?format=hardware&agentId=" + encodeURIComponent(agentId)}>CSV تجهیزات</a>
+            </div>
+            <div className="inventory-filters">
+              <input value={hardwareQuery} onChange={(e) => setHardwareQuery(e.target.value)} placeholder="جستجو در نام، مدل، سازنده، درایور و پورت..." aria-label="جستجوی تجهیزات جانبی" />
+              <select value={peripheralTypeFilter} onChange={(e) => setPeripheralTypeFilter(e.target.value)}><option value="all">همه تجهیزات</option><option value="printer">پرینتر</option><option value="keyboard">کیبورد</option><option value="mouse">ماوس</option></select>
+              <select value={hardwareManufacturerFilter} onChange={(e) => setHardwareManufacturerFilter(e.target.value)}><option value="all">همه سازندگان</option>{hardwareManufacturers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <button className="refresh" onClick={() => {setHardwareQuery("");setPeripheralTypeFilter("all");setHardwareManufacturerFilter("all");}}>پاک‌کردن فیلترها</button>
+              <span className="inventory-filter-count">{Object.values(filteredPeripheralGroups).reduce((n, rows) => n + rows.length, 0)} نتیجه</span>
+            </div>
+            {Object.entries(filteredPeripheralGroups).map(([group,items]) => (
+              <details className="inventory-group" key={group} open>
+                <summary><b>{groupLabels[group] || group}</b><span>{items.length} مورد</span></summary>
+                <div className="table-wrap"><table className="table">
+                  <thead><tr><th>نام دستگاه</th><th>سازنده</th><th>مدل / درایور</th><th>وضعیت و پورت</th><th>جزئیات</th></tr></thead>
+                  <tbody>{items.map((item) => {
+                    let detail: Record<string, any> = {};
+                    try { detail = JSON.parse(item.details_json || "{}"); } catch {}
+                    return <tr key={item.component_key}>
+                      <td>{item.name || "—"}</td><td>{item.manufacturer || "—"}</td><td>{item.model || "—"}</td>
+                      <td>{detail.port || detail.status || "—"}</td>
+                      <td><details><summary>مشخصات</summary><div className="inventory-extra"><span>سریال: {item.serial_number || "—"}</span><span>نسخه درایور: {item.version || "—"}</span><pre dir="ltr">{detailsText(item.details_json)}</pre></div></details></td>
+                    </tr>;
+                  })}</tbody>
+                </table></div>
+              </details>
+            ))}
+            {!Object.keys(peripheralGroups).length && <p className="muted">هنوز پرینتر، کیبورد یا ماوسی از Agent دریافت نشده است. پس از به‌روزرسانی Agent، جمع‌آوری انجام می‌شود.</p>}
+          </>
+        )}
+        
         {tab === "software" && (
           <>
             <div className="detail-head">
               <div><h2>نرم‌افزارهای نصب‌شده ({filteredSoftware.length})</h2><p className="muted">آخرین جمع‌آوری: {dateText(sync.software?.collectedAt)}</p></div>
               <a className="refresh" href={"/api/clients/export?format=software&agentId=" + encodeURIComponent(agentId)}>CSV نرم‌افزارها</a>
             </div>
-            <input value={softwareQuery} onChange={(e) => setSoftwareQuery(e.target.value)} placeholder="جستجوی نام، نسخه، ناشر یا معماری..." />
+            <div className="inventory-filters">
+              <input value={softwareQuery} onChange={(e) => setSoftwareQuery(e.target.value)} placeholder="جستجو در نام، نسخه، ناشر، محل نصب و معماری..." aria-label="جستجوی نرم‌افزار" />
+              <select value={softwarePublisherFilter} onChange={(e) => setSoftwarePublisherFilter(e.target.value)}><option value="all">همه ناشران</option>{softwarePublishers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <select value={softwareArchitectureFilter} onChange={(e) => setSoftwareArchitectureFilter(e.target.value)}><option value="all">همه معماری‌ها</option>{softwareArchitectures.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <button className="refresh" onClick={() => {setSoftwareQuery("");setSoftwarePublisherFilter("all");setSoftwareArchitectureFilter("all");}}>پاک‌کردن فیلترها</button>
+              <span className="inventory-filter-count">{filteredSoftware.length} نتیجه از {software.length}</span>
+            </div>
             <div className="table-wrap"><table className="table">
               <thead><tr><th>نام نرم‌افزار</th><th>نسخه</th><th>ناشر</th><th>تاریخ نصب</th><th>معماری</th><th>محل نصب</th></tr></thead>
               <tbody>{filteredSoftware.map((item) => <tr key={item.software_key}>
