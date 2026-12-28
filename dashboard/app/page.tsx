@@ -147,7 +147,8 @@ export default function Home() {
     fetch("/api/network-ranges?config=1", { cache: "no-store" })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
-        if (data?.ranges) setConfiguredRangesText(data.ranges.join("\n"));
+        if (data?.ranges) setConfiguredRangesText(data.ranges.join("
+"));
       })
       .catch(() => {});
 
@@ -156,7 +157,17 @@ export default function Home() {
     return () => { clearInterval(timer); clearInterval(healthTimer); };
   }, []);
 
-  useEffect(() => {\n    if (new URLSearchParams(window.location.search).get("view") === "network") setTab("network");\n  }, []);\n\n  useEffect(() => {\n    if (tab !== "network" || !window.location.hash) return;\n    const targetId = window.location.hash.slice(1);\n    window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" }));\n  }, [tab]);\n\n  const filteredClients = useMemo(() => {
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "network") setTab("network");
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "network" || !window.location.hash) return;
+    const targetId = window.location.hash.slice(1);
+    window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [tab]);
+
+  const filteredClients = useMemo(() => {
     const q = query.toLowerCase();
     return clients.filter((c) =>
       [c.ip, c.hostname, c.username, c.first_name, c.last_name, c.personnel_id, c.mac]
@@ -241,7 +252,8 @@ export default function Home() {
         return;
       }
 
-      setConfiguredRangesText((data.ranges || []).join("\n"));
+      setConfiguredRangesText((data.ranges || []).join("
+"));
       setRangeMessage("رنج‌ها ذخیره شدند؛ اسکن شبکه شروع شد.");
 
       setScanning(true);
@@ -509,7 +521,9 @@ export default function Home() {
                 className="range-textarea"
                 value={configuredRangesText}
                 onChange={(e) => setConfiguredRangesText(e.target.value)}
-                placeholder={"192.168.103.0/24\n192.168.104.0/24\n10.10.20.0/24"}
+                placeholder={"192.168.103.0/24
+192.168.104.0/24
+10.10.20.0/24"}
                 rows={6}
                 dir="ltr"
               />
