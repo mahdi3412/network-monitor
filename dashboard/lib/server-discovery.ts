@@ -722,26 +722,51 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           return info && value > info.network && value < info.broadcast;
         });
         if (!range) continue;
-        const existing = await all<{ ip: string }>("SELECT ip FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, lease.ip]);
-        if (existing.length) continue;
         const now = new Date().toISOString();
+        const existing = await all<{
+          ip: string; last_seen: string; method: string; identity_key: string | null;
+          hostname: string | null; mac: string | null; device_type: string | null;
+          services: string | null; identity_diagnostics: string | null; evidence_json: string | null;
+          device_vendor: string | null; detection_confidence: number | null; subnet: string | null;
+        }>("SELECT ip,last_seen,method,identity_key,hostname,mac,device_type,services,identity_diagnostics,evidence_json,device_vendor,detection_confidence,subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, lease.ip]);
+        if (existing.length && Date.parse(existing[0].last_seen || "") >= Date.parse(state.startedAt || now)) continue;
+
+        const old = existing[0];
         const stableMac = stableMacIdentity(lease.mac);
-        const identityKey = stableMac ? "mac:" + stableMac : "ip:" + lease.ip;
-        const classification = classifyDevice({ method: "dhcp-lease", hostname: lease.hostname, mac: lease.mac });
+        const identityKey = stableMac ? "mac:" + stableMac : old?.identity_key || "ip:" + lease.ip;
+        const classification = classifyDevice({ method: "dhcp-lease", hostname: lease.hostname || old?.hostname || "", mac: lease.mac || old?.mac || "" });
+        const hostname = old?.hostname || lease.hostname;
+        const mac = old?.mac || lease.mac;
+        const deviceType = old?.device_type && old.device_type !== "unknown" ? old.device_type : classification.deviceType;
+        const vendor = old?.device_vendor || lookupMacVendor(mac);
+        const confidence = Math.max(Number(old?.detection_confidence || 0), classification.confidence);
+        const oldEvidence = (() => { try { return JSON.parse(old?.evidence_json || "{}"); } catch { return {}; } })();
+        const oldDiagnostics = (() => { try { return JSON.parse(old?.identity_diagnostics || "{}"); } catch { return {}; } })();
+        const methods = Array.from(new Set([...(Array.isArray(oldEvidence.methods) ? oldEvidence.methods : []), "dhcp-lease"]));
         const evidence = {
-          methods: ["dhcp-lease"],
-          evidence: ["active-dhcp-lease", lease.state, lease.expiresAt].filter(Boolean),
-          diagnostics: { dhcpLease: "success", icmp: "not-probed", arp: "not-probed", tcpConnect: "not-probed", reverseDns: "not-probed" }
+          methods,
+          evidence: Array.from(new Set([...(Array.isArray(oldEvidence.evidence) ? oldEvidence.evidence : []), "active-dhcp-lease", lease.state, lease.expiresAt].filter(Boolean))),
+          diagnostics: { ...oldDiagnostics, dhcpLease: "success" }
         };
-        await run(UPSERT_HOST, [
-          SERVER_ID, lease.ip, lease.hostname, "", lease.mac, "dhcp", range.subnet, "dhcp-lease",
-          JSON.stringify(evidence.diagnostics), classification.deviceType, "[]", null, 0, now, now, now,
-          classification.vendor, classification.confidence, JSON.stringify(evidence), identityKey
-        ]);
-        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-          ["dhcp_lease_observed","info","دستگاه از DHCP Lease فعال شناسایی شد",[lease.hostname || lease.ip, lease.mac, lease.state].filter(Boolean).join(" · "),SERVER_ID,lease.ip,now]);
+        const services = old?.services || "[]";
+        if (old) {
+          const method = String(old.method || "");
+          await run("UPDATE network_hosts SET hostname=?,mac=?,method=?,subnet=?,device_type=?,reachable=0,latency_ms=NULL,last_seen=?,scanned_at=?,missed_scans=0,identity_key=?,device_vendor=?,detection_confidence=?,identity_diagnostics=?,evidence_json=? WHERE agent_id=? AND ip=?", [
+            hostname, mac, method.includes("dhcp-lease") ? method : method + "+dhcp-lease",
+            old.subnet || range.subnet, deviceType, now, now, identityKey, vendor, confidence,
+            JSON.stringify(evidence.diagnostics), JSON.stringify(evidence), SERVER_ID, lease.ip
+          ]);
+        } else {
+          await run(UPSERT_HOST, [
+            SERVER_ID, lease.ip, hostname, "", mac, "dhcp", range.subnet, "dhcp-lease",
+            JSON.stringify(evidence.diagnostics), deviceType, services, null, 0, now, now, now,
+            vendor, confidence, JSON.stringify(evidence), identityKey
+          ]);
+          await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+            ["dhcp_lease_observed","info","دستگاه از DHCP Lease فعال شناسایی شد",[hostname || lease.ip, mac, lease.state].filter(Boolean).join(" · "),SERVER_ID,lease.ip,now]);
+        }
         await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-          [runId, identityKey, SERVER_ID, lease.ip, lease.mac, lease.hostname, classification.deviceType, "[]", range.subnet, classification.confidence, JSON.stringify(evidence)]);
+          [runId, identityKey, SERVER_ID, lease.ip, mac, hostname, deviceType, services, old?.subnet || range.subnet, confidence, JSON.stringify(evidence)]);
         discoveredHosts += 1;
         state.progress.discoveredHosts = discoveredHosts;
       }
