@@ -11,6 +11,11 @@ type Snapshot = {
   detection_confidence: number; evidence_json: string;
 };
 
+function serviceProbeRan(snapshot: Snapshot) {
+  try { return JSON.parse(snapshot.evidence_json || "{}")?.diagnostics?.tcpServices !== undefined; }
+  catch { return false; }
+}
+
 function parseServices(value: string) {
   try { const parsed = JSON.parse(value || "[]"); return Array.isArray(parsed) ? parsed : []; }
   catch { return []; }
@@ -65,7 +70,7 @@ export async function GET() {
     if (before.ip !== item.ip) changes.push("ip");
     if ((before.hostname || "") !== (item.hostname || "")) changes.push("hostname");
     if ((before.device_type || "") !== (item.device_type || "")) changes.push("device_type");
-    if (parseServices(before.services).sort().join("|") !== parseServices(item.services).sort().join("|")) changes.push("services");
+    if (serviceProbeRan(before) && serviceProbeRan(item) && parseServices(before.services).sort().join("|") !== parseServices(item.services).sort().join("|")) changes.push("services");
     if ((before.mac || "") !== (item.mac || "")) changes.push("mac");
     return changes.length ? [{ before, after: item, changes }] : [];
   });
