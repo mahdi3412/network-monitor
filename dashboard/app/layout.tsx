@@ -1,18 +1,85 @@
 import "./globals.css";
-export const metadata={title:"Network Monitor",description:"Network monitoring dashboard"};
 
-const linkStyle={color:"#cfe0ff",textDecoration:"none",padding:"4px 10px",borderRadius:999} as const;
+export const metadata = {
+  title: "Network Monitor | مرکز عملیات شبکه",
+  description: "سامانه یکپارچه پایش، کشف و مدیریت دارایی‌های شبکه"
+};
 
-export default function RootLayout({children}:{children:React.ReactNode}){
+const navigation = [
+  { section: "نمایش و پایش", items: [
+    { label: "نمای کلی", href: "/", icon: "◫", enabled: true },
+    { label: "نقشه شبکه", href: "#", icon: "⌘", enabled: false },
+    { label: "اسکن شبکه", href: "/#scan", icon: "⌁", enabled: true },
+    { label: "هشدارها و رخدادها", href: "#", icon: "◉", enabled: false }
+  ]},
+  { section: "دارایی‌ها", items: [
+    { label: "سیستم‌ها و کلاینت‌ها", href: "/clients", icon: "▣", enabled: true },
+    { label: "موجودی نرم‌افزار", href: "/inventory", icon: "▤", enabled: true },
+    { label: "موجودی سخت‌افزار", href: "/inventory", icon: "▥", enabled: true },
+    { label: "تجهیزات جانبی", href: "/inventory", icon: "⌨", enabled: true },
+    { label: "دستگاه‌های بدون Agent", href: "/inventory/unmanaged", icon: "⌁", enabled: true },
+    { label: "سرورها و سرویس‌ها", href: "#", icon: "▦", enabled: false }
+  ]},
+  { section: "مدیریت", items: [
+    { label: "کاربران و Active Directory", href: "/#directory", icon: "◎", enabled: true },
+    { label: "گزارش‌ها", href: "#", icon: "▥", enabled: false },
+    { label: "تنظیمات", href: "#", icon: "⚙", enabled: false }
+  ]}
+];
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fa" dir="rtl">
       <body>
-        {children}
-        <nav style={{position:"fixed",bottom:12,left:"50%",transform:"translateX(-50%)",display:"flex",gap:4,padding:"5px 6px",borderRadius:999,background:"rgba(18,26,45,.94)",border:"1px solid #30415f",zIndex:5,fontSize:13,fontFamily:"Arial,Tahoma,sans-serif"}}>
-          <a href="/" style={linkStyle}>داشبورد</a>
-          <a href="/inventory" style={linkStyle}>موجودی سیستم‌ها</a>
-          <a href="/inventory/unmanaged" style={linkStyle}>بدون Agent</a>
-        </nav>
+        <div className="app-frame">
+          <aside className="app-sidebar">
+            <a className="app-brand" href="/" aria-label="Network Monitor - نمای کلی">
+              <span className="app-brand-mark">N</span>
+              <span className="app-brand-copy">
+                <strong>NETWORK MONITOR</strong>
+                <small>مرکز عملیات شبکه</small>
+              </span>
+            </a>
+            <div className="sidebar-caption">WORKSPACE</div>
+            <nav className="primary-nav" aria-label="منوی اصلی">
+              {navigation.map((group) => (
+                <div className="nav-group" key={group.section}>
+                  <div className="nav-section-title">{group.section}</div>
+                  {group.items.map((item) => item.enabled ? (
+                    <a className="nav-link" href={item.href} key={item.label}>
+                      <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                      <span>{item.label}</span>
+                    </a>
+                  ) : (
+                    <span className="nav-link nav-disabled" aria-disabled="true" key={item.label}>
+                      <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                      <span>{item.label}</span>
+                      <small>به‌زودی</small>
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </nav>
+            <div className="sidebar-footer">
+              <span className="sidebar-status-dot" />
+              <span>هسته پایش فعال</span>
+              <small>Network Monitor</small>
+            </div>
+          </aside>
+          <div className="app-main">
+            <header className="app-topbar">
+              <div>
+                <div className="topbar-eyebrow">NETWORK OPERATIONS CENTER</div>
+                <div className="topbar-title">مدیریت و پایش زیرساخت شبکه</div>
+              </div>
+              <div className="topbar-actions">
+                <a className="topbar-action" href="/clients">مدیریت کلاینت‌ها</a>
+                <a className="topbar-action topbar-action-primary" href="/inventory">مشاهده دارایی‌ها</a>
+              </div>
+            </header>
+            <div className="app-content">{children}</div>
+          </div>
+        </div>
       </body>
     </html>
   );
