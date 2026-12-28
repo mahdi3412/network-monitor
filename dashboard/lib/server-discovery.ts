@@ -204,7 +204,7 @@ async function describeHost(
   let mac = arp.get(ip) || "";
   let services: string[] = [];
   let deviceType = "unknown";
-  let method = latencyMs === null ? "arp" : "icmp";
+  let method = tcpDiscovered ? "tcp-connect" : latencyMs === null ? "arp" : "icmp";
   const diagnostics: Record<string, string> = { reverseDns: hostname ? "success" : "none", arp: mac ? "success" : "none", icmp: latencyMs === null ? "no-response" : "success", tcpConnect: tcpDiscovered ? "success" : cfg.profile === "full" ? "no-response" : "skipped" };
 
   // NetBIOS فقط وقتی DNS نام را نداشت و فقط در پروفایل‌هایی که به میزبان بسته می‌فرستند
@@ -366,6 +366,13 @@ async function scanRange(
       );
       const previousMac = String(previous[0]?.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
       const currentMac = String(host.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+      const previousIpForMac = currentMac.length === 12
+        ? await all<{ ip: string; last_seen: string }>("SELECT ip,last_seen FROM network_hosts WHERE agent_id=? AND mac=? AND ip<>? ORDER BY last_seen DESC LIMIT 1", [SERVER_ID, host.mac, host.ip])
+        : [];
+      if (previousIpForMac.length) {
+        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          ["device_ip_changed","warning","آدرس IP دستگاه تغییر کرده است",[host.hostname || host.ip, previousIpForMac[0].ip + " → " + host.ip, "MAC: " + host.mac].join(" · "),SERVER_ID,host.ip,now]);
+      }
       const previousServices = (() => { try { return JSON.parse(previous[0]?.services || "[]").sort().join(","); } catch { return ""; } })();
       const currentServices = [...host.services].sort().join(",");
       const changeEvents: Array<[string,string,string]> = [];
