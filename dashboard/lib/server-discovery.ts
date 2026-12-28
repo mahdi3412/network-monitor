@@ -777,7 +777,7 @@ export async function scanServerHost(ip: string) {
     const host = await describeHost(ip, latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscovered);
     if (ipv6Neighbor && !host.mac) host.mac = ipv6Neighbor.mac;
     if (version === 6 && ipv6Neighbor) {
-      host.method = latencyMs === null ? "ipv6-neighbor" : "ipv6-neighbor+icmp";
+      host.method = "ipv6-neighbor" + (latencyMs === null ? "" : "+icmp") + (tcpDiscovered ? "+tcp-connect" : "");
       host.diagnostics.arp = "not-applicable";
       host.diagnostics.ipv6Neighbor = ipv6Neighbor.state.toLowerCase();
     }
