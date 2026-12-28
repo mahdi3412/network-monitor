@@ -50,6 +50,7 @@ export default function ClientDetailPage() {
   const [softwareQuery, setSoftwareQuery] = useState("");
   const [hardwareQuery, setHardwareQuery] = useState("");
   const [hardwareTypeFilter, setHardwareTypeFilter] = useState("all");
+  const [peripheralTypeFilter, setPeripheralTypeFilter] = useState("all");
   const [hardwareManufacturerFilter, setHardwareManufacturerFilter] = useState("all");
   const [softwarePublisherFilter, setSoftwarePublisherFilter] = useState("all");
   const [softwareArchitectureFilter, setSoftwareArchitectureFilter] = useState("all");
@@ -118,10 +119,10 @@ export default function ClientDetailPage() {
     return matchesQuery([item.component_type,item.name,item.manufacturer,item.model,item.serial_number,item.version,item.capacity_bytes,item.details_json], hardwareQuery);
   })]).filter(([, items]) => items.length > 0)), [coreHardwareGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
   const filteredPeripheralGroups = useMemo(() => Object.fromEntries(Object.entries(peripheralGroups).map(([group, items]) => [group, items.filter((item) => {
-    if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
+    if (peripheralTypeFilter !== "all" && group !== peripheralTypeFilter) return false;
     if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
     return matchesQuery([item.name,item.manufacturer,item.model,item.serial_number,item.version,item.details_json], hardwareQuery);
-  })]).filter(([, items]) => items.length > 0)), [peripheralGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
+  })]).filter(([, items]) => items.length > 0)), [peripheralGroups, hardwareQuery, peripheralTypeFilter, hardwareManufacturerFilter]);
   const filteredSoftware = useMemo(() => {
     const q = softwareQuery.trim().toLocaleLowerCase();
     return software.filter((item) => {
@@ -248,9 +249,9 @@ export default function ClientDetailPage() {
             </div>
             <div className="inventory-filters">
               <input value={hardwareQuery} onChange={(e) => setHardwareQuery(e.target.value)} placeholder="جستجو در نام، مدل، سازنده، درایور و پورت..." aria-label="جستجوی تجهیزات جانبی" />
-              <select value={hardwareTypeFilter} onChange={(e) => setHardwareTypeFilter(e.target.value)}><option value="all">همه تجهیزات</option><option value="printer">پرینتر</option><option value="keyboard">کیبورد</option><option value="mouse">ماوس</option></select>
+              <select value={peripheralTypeFilter} onChange={(e) => setPeripheralTypeFilter(e.target.value)}><option value="all">همه تجهیزات</option><option value="printer">پرینتر</option><option value="keyboard">کیبورد</option><option value="mouse">ماوس</option></select>
               <select value={hardwareManufacturerFilter} onChange={(e) => setHardwareManufacturerFilter(e.target.value)}><option value="all">همه سازندگان</option>{hardwareManufacturers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
-              <button className="refresh" onClick={() => {setHardwareQuery("");setHardwareTypeFilter("all");setHardwareManufacturerFilter("all");}}>پاک‌کردن فیلترها</button>
+              <button className="refresh" onClick={() => {setHardwareQuery("");setPeripheralTypeFilter("all");setHardwareManufacturerFilter("all");}}>پاک‌کردن فیلترها</button>
               <span className="inventory-filter-count">{Object.values(filteredPeripheralGroups).reduce((n, rows) => n + rows.length, 0)} نتیجه</span>
             </div>
             {Object.entries(filteredPeripheralGroups).map(([group,items]) => (
