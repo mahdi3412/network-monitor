@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp } from "../lib/discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp, parseServiceBanner } from "../lib/discovery-utils";
 
 test("ARP fallback includes probed hosts that block ICMP without including unrelated cached neighbours", () => {
   const results = [
@@ -78,4 +78,19 @@ test("locally administered and multicast MACs are not used as stable device iden
     { ip: "192.0.2.41", mac: "02:11:22:33:44:55", last_seen: "2026-12-28T11:00:00Z" }
   ];
   assert.equal(mergeHostIdentity(rows).length, 2);
+});
+
+test("service banner parsing extracts SSH and HTTP product versions without assuming unknown banners", () => {
+  const ssh = parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3");
+  assert.equal(ssh.product, "OpenSSH");
+  assert.equal(ssh.version, "9.6p1");
+  const windowsSsh = parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_for_Windows_9.5");
+  assert.equal(windowsSsh.product, "OpenSSH for Windows");
+  assert.equal(windowsSsh.version, "9.5");
+  const http = parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\r\nServer: nginx/1.24.0\r\nContent-Length: 0");
+  assert.equal(http.product, "nginx");
+  assert.equal(http.version, "1.24.0");
+  const unknown = parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\r\n");
+  assert.equal(unknown.product, "");
+  assert.equal(unknown.version, "");
 });

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 type Node = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
-  services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
+  services?: string[]; serviceDetails?: Array<{name:string;port:number;product:string;version:string;banner:string}>; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
 type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean };
 type Topology = {
@@ -72,7 +72,7 @@ export default function TopologyPage() {
     return devices.filter((node) => !mapped.has(node.id));
   }, [data, devices]);
   const filtered = useMemo(() => devices.filter((node) => {
-    const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" ")].join(" ").toLowerCase();
+    const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" "),node.serviceDetails?.map((item)=>[item.product,item.version,item.banner].join(" ")).join(" ")].join(" ").toLowerCase();
     return text.includes(query.toLowerCase()) && (status === "all" || node.status === status);
   }), [devices, query, status]);
 
@@ -193,6 +193,7 @@ export default function TopologyPage() {
             <div><span>آخرین مشاهده</span><strong>{faDate(selected.lastSeen)}</strong></div>
           </div>
           {selected.services?.length ? <p>سرویس‌ها: {selected.services.join("، ")}</p> : null}
+          {selected.serviceDetails?.length ? <div><b>نسخه و بنر سرویس‌ها</b>{selected.serviceDetails.map((item)=><p className="muted" key={item.name+item.port}>{item.name} ({item.port}) · {item.product||"نامشخص"} {item.version||""} {item.banner ? "· "+item.banner : ""}</p>)}</div> : null}
           <div><b>شواهد تشخیص</b><p className="muted">{selected.evidence.join(" · ") || "شواهدی ثبت نشده است."}</p></div>
           <div><b>وضعیت روش‌های کشف</b><p className="muted">{Object.entries(selected.diagnostics || {}).map(([method,result]) => method + ": " + result).join(" · ") || "وضعیت روش‌ها ثبت نشده است."}</p></div>
           <div><b>ارتباطات ثبت‌شده</b><p className="muted">{selectedEdges.map((edge) => edge.relation + " (" + Math.round(edge.confidence * 100) + "%)").join(" · ") || "ارتباطی ثبت نشده است."}</p></div>

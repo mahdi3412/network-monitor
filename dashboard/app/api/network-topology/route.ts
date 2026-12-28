@@ -18,7 +18,7 @@ type HostRow = {
 type TopologyNode = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
-  services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
+  services?: string[]; serviceDetails?: Array<{name:string;port:number;product:string;version:string;banner:string}>; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
 type TopologyEdge = {
   id: string; source: string; target: string; relation: string;
@@ -111,6 +111,10 @@ export async function GET() {
     const normalizedType = storedType === "gateway" ? "router" : storedType === "windows" ? "workstation" : storedType === "linux-or-network" ? "unknown" : storedType;
     const type = isGateway ? "router" : normalizedType !== "unknown" ? normalizedType : agentClassification?.deviceType || "unknown";
     const services = Array.from(new Set(group.flatMap((item) => parseJson(item.services, []))));
+    const serviceDetails = Array.from(new Map(group.flatMap((item) => {
+      const parsed = parseJson(item.evidence_json, {});
+      return Array.isArray(parsed.serviceDetails) ? parsed.serviceDetails : [];
+    }).map((item: any) => [`${item.name}:${item.port}`, item])).values());
     const diagnostics = group.reduce<Record<string,string>>((acc,item) => {
       const parsed = parseJson(item.evidence_json, {});
       const values = parsed.diagnostics && typeof parsed.diagnostics === "object" ? parsed.diagnostics : parseJson(item.identity_diagnostics || null, {});
@@ -135,7 +139,7 @@ export async function GET() {
       ip: primary.ip || agentClient?.ip, ips: allIps, mac: mac || agentClient?.mac || undefined, subnet: primary.subnet || undefined,
       vendor: primary.device_vendor || undefined,
       confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), Number(agentClassification?.confidence || 0)),
-      status, services, agentManaged, lastSeen, evidence, diagnostics
+      status, services, serviceDetails, agentManaged, lastSeen, evidence, diagnostics
     });
     for (const item of group) if (item.agent_id !== "__server__") representedAgentIds.add(item.agent_id);
     for (const client of matchingClients) representedAgentIds.add(String(client.agent_id));
