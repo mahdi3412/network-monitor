@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { all, initDb } from "../../../lib/db";
-import { cancelServerScan, planServerScan, scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
+import { cancelServerScan, planServerScan, scanServerHost, scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,15 +20,20 @@ export async function GET() {
   });
 }
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
-    const result = await scanServerNetworks();
+    const body = await request.json().catch(() => ({}));
+    const ip = String(body?.ip || "").trim();
+    const subnet = String(body?.subnet || "").trim();
+    if (ip && subnet) return NextResponse.json({ ok: false, error: "فقط یک IP یا یک Subnet را در هر درخواست انتخاب کنید." }, { status: 400 });
+    const result = ip ? await scanServerHost(ip) : await scanServerNetworks(subnet ? { subnet } : {});
     return NextResponse.json({ ok: true, ...result, ...serverScanStatus() }, {
       headers: { "Cache-Control": "no-store" }
     });
   } catch (error) {
     console.error("manual server scan failed", error);
-    return NextResponse.json({ ok: false, error: "server scan failed" }, { status: 500 });
+    const message = error instanceof Error ? error.message : "server scan failed";
+    return NextResponse.json({ ok: false, error: message }, { status: 400 });
   }
 }
 
