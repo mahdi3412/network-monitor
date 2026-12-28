@@ -44,6 +44,9 @@ export default function TopologyPage() {
   const [selected, setSelected] = useState<Node | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [deviceType, setDeviceType] = useState("all");
+  const [management, setManagement] = useState("all");
+  const [confidence, setConfidence] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -69,12 +72,14 @@ export default function TopologyPage() {
   const devices = useMemo(() => (data?.nodes || []).filter((node) => node.kind !== "server" && node.kind !== "subnet"), [data]);
   const unmappedDevices = useMemo(() => {
     const mapped = new Set((data?.edges || []).filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
-    return devices.filter((node) => !mapped.has(node.id));
-  }, [data, devices]);
+    return filtered.filter((node) => !mapped.has(node.id));
+  }, [data, filtered]);
   const filtered = useMemo(() => devices.filter((node) => {
     const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" "),node.serviceDetails?.map((item)=>[item.product,item.version,item.banner].join(" ")).join(" ")].join(" ").toLowerCase();
-    return text.includes(query.toLowerCase()) && (status === "all" || node.status === status);
-  }), [devices, query, status]);
+    const confidenceMatch = confidence === "all" || (confidence === "high" ? node.confidence >= 0.75 : confidence === "medium" ? node.confidence >= 0.5 && node.confidence < 0.75 : node.confidence < 0.5);
+    const managementMatch = management === "all" || (management === "agent" ? Boolean(node.agentManaged) : !node.agentManaged);
+    return text.includes(query.toLowerCase()) && (status === "all" || node.status === status) && (deviceType === "all" || node.kind === deviceType) && managementMatch && confidenceMatch;
+  }), [devices, query, status, deviceType, management, confidence]);
 
   const positioned = useMemo(() => {
     if (!data) return { width: 1100, height: 500, nodes: [] as Positioned[], edges: [] as Edge[] };
@@ -136,6 +141,9 @@ export default function TopologyPage() {
         <select value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="all">همه وضعیت‌ها</option><option value="online">آنلاین</option><option value="recent">اخیراً دیده‌شده</option><option value="offline">آفلاین</option>
         </select>
+        <select value={deviceType} onChange={(event)=>setDeviceType(event.target.value)}><option value="all">همه انواع دستگاه</option>{Object.entries(typeLabels).filter(([key])=>!["server","subnet"].includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
+        <select value={management} onChange={(event)=>setManagement(event.target.value)}><option value="all">همه وضعیت‌های Agent</option><option value="agent">دارای Agent</option><option value="unmanaged">بدون Agent</option></select>
+        <select value={confidence} onChange={(event)=>setConfidence(event.target.value)}><option value="all">همه درجات اطمینان</option><option value="high">اطمینان بالا (۷۵٪+)</option><option value="medium">اطمینان متوسط (۵۰–۷۴٪)</option><option value="low">اطمینان پایین (زیر ۵۰٪)</option></select>
         <span className="muted">{filtered.length.toLocaleString("fa-IR")} دستگاه مطابق فیلتر</span>
       </div>
 
