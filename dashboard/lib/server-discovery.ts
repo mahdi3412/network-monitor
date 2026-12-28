@@ -780,9 +780,32 @@ export async function scanServerHost(ip: string) {
     const now = new Date().toISOString();
     const stableMac = stableMacIdentity(host.mac);
     const identityKey = stableMac ? "mac:" + stableMac : "ip:" + ip;
-    const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
+    const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null; identity_diagnostics: string | null }>(
+      "SELECT last_seen,mac,device_type,services,identity_diagnostics FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]
+    );
     const existing = await all<{ subnet: string | null }>("SELECT subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
     subnet = subnet || existing[0]?.subnet || "";
+    if (!previous.length) {
+      await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+        ["device_discovered","info","دستگاه در اسکن مجدد دستی کشف شد",host.hostname || ip,SERVER_ID,ip,now]);
+    } else {
+      const oldMac = stableMacIdentity(previous[0].mac || "");
+      const newMac = stableMacIdentity(host.mac || "");
+      if (oldMac && newMac && oldMac !== newMac) {
+        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          ["device_mac_changed","warning","آدرس MAC دستگاه تغییر کرده است",oldMac + " → " + newMac,SERVER_ID,ip,now]);
+      }
+      if (previous[0].device_type && previous[0].device_type !== "unknown" && host.confidence >= 0.65 && previous[0].device_type !== host.deviceType) {
+        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          ["device_type_changed","info","نوع دستگاه با شواهد جدید تغییر تشخیص داده شد",previous[0].device_type + " → " + host.deviceType,SERVER_ID,ip,now]);
+      }
+      const oldTcp = (() => { try { return JSON.parse(previous[0].identity_diagnostics || "{}").tcpServices !== undefined; } catch { return false; } })();
+      const oldServices = (() => { try { return JSON.parse(previous[0].services || "[]").sort().join(","); } catch { return ""; } })();
+      if (oldTcp && host.diagnostics.tcpServices !== undefined && oldServices !== [...host.services].sort().join(",")) {
+        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          ["device_services_changed","info","سرویس‌های فعال دستگاه تغییر کرده‌اند",oldServices + " → " + host.services.join(", "),SERVER_ID,ip,now]);
+      }
+    }
     await run(UPSERT_HOST, [
       SERVER_ID, ip, host.hostname, host.username, host.mac, "server-rescan", subnet, host.method,
       JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now,
