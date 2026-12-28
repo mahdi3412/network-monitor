@@ -103,7 +103,7 @@ export default function TopologyPage() {
       maxRows = Math.max(maxRows, Math.ceil(shown.length / 3));
     });
     const mappedIds = new Set(data.edges.filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
-    const unassigned = filtered.filter((node) => !mappedIds.has(node.id)).slice(0, 18);
+    const unassigned = filtered.filter((node) => !mappedIds.has(node.id)).slice(0, 36);
     unassigned.forEach((node,index) => {
       const col = index % 6, row = Math.floor(index / 6);
       const x = (width / 7) * (col + 1);
