@@ -413,6 +413,8 @@ async function scanRange(
 }
 
 async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string) {
+  // Passive mode only reads the ARP cache; absence there is not evidence that a host is offline.
+  if (cfg.profile === "passive") return;
   const recentMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
   const cutoff = new Date(new Date(scanStartedAt).getTime() - recentMs).toISOString();
   const missed = await all<{ ip: string; hostname: string | null; last_seen: string; missed_scans: number }>(
