@@ -172,6 +172,68 @@ async function tcpConnectDiscovery(ip: string) {
   return open.some((item) => item.open);
 }
 
+async function getSnmpIdentity(ip: string) {
+  const community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim();
+  if (!community) return { hostname: "", status: "disabled" };
+
+  const dgram = await import("node:dgram");
+  const crypto = await import("node:crypto");
+  const length = (n: number) => (n < 128 ? Buffer.from([n]) : Buffer.from([0x81, n]));
+  const tlv = (tag: number, value: Buffer) => Buffer.concat([Buffer.from([tag]), length(value.length), value]);
+  const oid = (s: string) => {
+    const p = s.split(".").filter(Boolean).map(Number);
+    const out = [40 * p[0] + p[1]];
+    for (const part of p.slice(2)) {
+      const bytes = [part & 0x7f];
+      let n = part >>> 7;
+      while (n) {
+        bytes.unshift((n & 0x7f) | 0x80);
+        n >>>= 7;
+      }
+      out.push(...bytes);
+    }
+    return tlv(0x06, Buffer.from(out));
+  };
+  const requestId = crypto.randomInt(1, 0x7fffffff);
+  const varbind = tlv(0x30, Buffer.concat([oid("1.3.6.1.2.1.1.5.0"), tlv(0x05, Buffer.alloc(0))]));
+  const pdu = tlv(0xa0, Buffer.concat([
+    tlv(0x02, Buffer.from([requestId & 0xff])),
+    tlv(0x02, Buffer.from([0])),
+    tlv(0x02, Buffer.from([0])),
+    tlv(0x30, varbind)
+  ]));
+  const packet = tlv(0x30, Buffer.concat([tlv(0x02, Buffer.from([1])), tlv(0x04, Buffer.from(community)), pdu]));
+
+  return await new Promise<{ hostname: string; status: string }>((resolve) => {
+    const socket = dgram.createSocket("udp4");
+    let done = false;
+    const finish = (value: { hostname: string; status: string }) => {
+      if (done) return;
+      done = true;
+      try {
+        socket.close();
+      } catch {}
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ hostname: "", status: "timeout" }), 1600);
+    socket.once("error", () => {
+      clearTimeout(timer);
+      finish({ hostname: "", status: "error" });
+    });
+    socket.once("message", (message) => {
+      clearTimeout(timer);
+      const printable = message.toString("latin1").replace(/[^\x20-\x7e]+/g, " ").replace(/\s+/g, " ").trim();
+      finish({ hostname: printable.match(/[A-Za-z0-9][A-Za-z0-9._-]{1,253}/)?.[0] || "", status: "success" });
+    });
+    socket.send(packet, 161, ip, (error) => {
+      if (error) {
+        clearTimeout(timer);
+        finish({ hostname: "", status: "error" });
+      }
+    });
+  });
+}
+
 /* ---------- شناسایی یک میزبان زنده ---------- */
 
 type DirectoryByIp = Map<string, { hostname: string; dnsHostName: string; operatingSystem: string; description: string }>;
