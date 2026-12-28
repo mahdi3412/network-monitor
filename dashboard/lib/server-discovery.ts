@@ -9,7 +9,7 @@ import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan 
 import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
-import { discoverMdns, discoverSsdp, getIpv6NeighborTable } from "./local-discovery";
+import { discoverMdns, discoverSsdp, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
 //  - passive: فقط جدول ARP و DNS (هیچ بسته‌ای به میزبان‌ها فرستاده نمی‌شود)
@@ -260,6 +260,7 @@ async function describeHost(
   arp: Map<string, string>,
   directoryByIp: DirectoryByIp,
   gatewayIps: Set<string>,
+  dhcpByIp: Map<string, DhcpLease>,
   tcpDiscovered = false
 ): Promise<Found> {
   let hostname = await reverseLookup(ip);
@@ -293,6 +294,16 @@ async function describeHost(
       if (snmp.status === "success") services.push("SNMP");
       if (hostname) method += "+snmp";
     }
+  }
+
+  const dhcpLease = dhcpByIp.get(ip);
+  if (dhcpLease) {
+    if (!hostname && dhcpLease.hostname) hostname = dhcpLease.hostname;
+    if (!mac && dhcpLease.mac) mac = dhcpLease.mac;
+    diagnostics.dhcpLease = "success";
+    if (dhcpLease.hostname || dhcpLease.mac) method += "+dhcp";
+  } else {
+    diagnostics.dhcpLease = process.env.NETWORK_DHCP_SERVER && process.env.NETWORK_DHCP_SCOPE ? "unavailable" : "disabled";
   }
 
   // کامپیوترهای AD که IP‌شان ثبت شده؛ آخرین راه برای پیدا کردن نام
@@ -374,6 +385,7 @@ async function scanRange(
   cfg: ScanConfig,
   directoryByIp: DirectoryByIp,
   gatewayIps: Set<string>,
+  dhcpByIp: Map<string, DhcpLease>,
   expired: () => boolean,
   onProgress: (scanned: number, found: number) => void
 ) {
@@ -420,7 +432,7 @@ async function scanRange(
       alive,
       Math.max(2, Math.floor(cfg.parallelPings / 2)),
       cfg.batchDelayMs,
-      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, tcpDiscoveredIps.has(item.ip)),
+      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscoveredIps.has(item.ip)),
       expired
     );
 
@@ -531,6 +543,8 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       totalHosts: plan.totalHosts
     };
     const directoryByIp = await loadDirectoryByIp();
+    const dhcpResult = await getDhcpLeases();
+    const dhcpByIp = new Map(dhcpResult.leases.map((lease) => [lease.ip, lease]));
     const gatewayIps = new Set(await detectDefaultGatewayIps());
 
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
@@ -557,7 +571,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       }
       scannedRanges += 1;
       state.progress.currentRange = range.subnet;
-      const result = await scanRange(runId, range.subnet, cfg, directoryByIp, gatewayIps, expired, (scanned, found) => {
+      const result = await scanRange(runId, range.subnet, cfg, directoryByIp, gatewayIps, dhcpByIp, expired, (scanned, found) => {
         state.progress.scannedHosts += scanned;
         state.progress.discoveredHosts += found;
         state.progress.percent = state.progress.totalHosts
@@ -692,6 +706,8 @@ export async function scanServerHost(ip: string) {
       }
     }
     const directoryByIp = await loadDirectoryByIp();
+    const dhcpResult = await getDhcpLeases();
+    const dhcpByIp = new Map(dhcpResult.leases.map((lease) => [lease.ip, lease]));
     const gatewayIps = new Set(await detectDefaultGatewayIps());
     const arp = version === 4 ? await getArpTable() : new Map<string,string>();
     const latencyMs = cfg.profile === "passive" ? null : await ping(ip);
@@ -703,7 +719,7 @@ export async function scanServerHost(ip: string) {
       return { ok: true, found: false, ip, reason: "no-discovery-evidence" };
     }
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
-    const host = await describeHost(ip, latencyMs, cfg, arp, directoryByIp, gatewayIps, tcpDiscovered);
+    const host = await describeHost(ip, latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscovered);
     if (ipv6Neighbor && !host.mac) host.mac = ipv6Neighbor.mac;
     if (version === 6 && ipv6Neighbor) host.diagnostics.ipv6Neighbor = ipv6Neighbor.state.toLowerCase();
     const now = new Date().toISOString();
