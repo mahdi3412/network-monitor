@@ -72,7 +72,7 @@ export default function TopologyPage() {
     return devices.filter((node) => !mapped.has(node.id));
   }, [data, devices]);
   const filtered = useMemo(() => devices.filter((node) => {
-    const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" ")].join(" ").toLowerCase();
+    const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" "),node.serviceDetails?.map((item)=>[item.product,item.version,item.banner].join(" ")).join(" ")].join(" ").toLowerCase();
     return text.includes(query.toLowerCase()) && (status === "all" || node.status === status);
   }), [devices, query, status]);
 
