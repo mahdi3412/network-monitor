@@ -26,6 +26,23 @@ jobs:
         run: npm ci --prefix client
       - name: Build Windows agent
         run: npm run build --prefix client
+      - name: Include deployment scripts
+        shell: pwsh
+        run: |
+          Copy-Item deploy/install-agent.ps1, deploy/uninstall-agent.ps1 client/dist/win-unpacked/
+          @'
+          Network Monitor Agent deployment bundle
+
+          1. Extract this folder to a local directory or a read-only deployment share.
+          2. Open PowerShell as Administrator.
+          3. Run:
+             .\\install-agent.ps1 -ServerUrl http://192.168.103.242:3000 -SourcePath . -EnrollmentToken "<TOKEN_FROM_SERVER_ENV>"
+          4. To remove the agent:
+             .\\uninstall-agent.ps1
+
+          The enrollment token must match AGENT_ENROLLMENT_TOKEN on the server.
+          Do not store the token in a public share or source control.
+          '@ | Set-Content -Path client/dist/win-unpacked/INSTALL.txt -Encoding ascii
       - name: Verify executable
         shell: pwsh
         run: |
