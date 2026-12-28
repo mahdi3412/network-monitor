@@ -1,3 +1,4 @@
+import TopbarTools from "./components/topbar-tools";
 import ThemeToggle from "./components/theme-toggle";
 import "./globals.css";
 
