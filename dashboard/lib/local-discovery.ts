@@ -226,3 +226,33 @@ export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string;
     return result;
   } catch { return []; }
 }
+
+export type DhcpLease = { ip: string; mac: string; hostname: string; state: string; expiresAt: string };
+
+export async function getDhcpLeases(): Promise<{ status: "disabled" | "unsupported" | "success" | "error"; leases: DhcpLease[] }> {
+  const server = String(process.env.NETWORK_DHCP_SERVER || "").trim();
+  const scope = String(process.env.NETWORK_DHCP_SCOPE || "").trim();
+  if (!server || !scope) return { status: "disabled", leases: [] };
+  if (process.platform !== "win32") return { status: "unsupported", leases: [] };
+  if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(scope) || scope.split(".").some((part) => Number(part) > 255)) {
+    return { status: "error", leases: [] };
+  }
+  const script = "$ErrorActionPreference='Stop'; Import-Module DhcpServer -ErrorAction Stop; Get-DhcpServerv4Lease -ComputerName $env:NETWORK_DHCP_SERVER -ScopeId $env:NETWORK_DHCP_SCOPE | Select-Object IPAddress,ClientId,HostName,AddressState,LeaseExpiryTime | ConvertTo-Json -Depth 3 -Compress";
+  try {
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true, timeout: 8000, maxBuffer: 2 * 1024 * 1024, env: process.env
+    });
+    const parsed = JSON.parse(String(stdout || "[]"));
+    const values = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+    const leases = values.map((item: any) => ({
+      ip: String(item.IPAddress || "").trim(),
+      mac: String(item.ClientId || "").replace(/-/g, ":").toLowerCase(),
+      hostname: String(item.HostName || "").trim(),
+      state: String(item.AddressState || "").trim(),
+      expiresAt: String(item.LeaseExpiryTime || "")
+    })).filter((item: DhcpLease) => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(item.ip));
+    return { status: "success", leases };
+  } catch {
+    return { status: "error", leases: [] };
+  }
+}
