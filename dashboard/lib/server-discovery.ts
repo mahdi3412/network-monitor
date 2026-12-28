@@ -989,7 +989,7 @@ export async function scanServerHost(ip: string) {
       JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails }), identityKey
     ]);
     await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      [runId, identityKey, SERVER_ID, ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails })]);
+      [runId, identityKey, SERVER_ID, ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails })]);
     await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", ["success", runId, "single-ip:" + ip]);
     await persistRunResult(runId, "success", 1, 1, 0);
     state.progress = { ...state.progress, phase: "completed", scannedHosts: 1, discoveredHosts: 1, completedRanges: 1, percent: 100, currentRange: null };
