@@ -123,6 +123,22 @@ export function initDb(): Promise<void> {
     error TEXT
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_scan_host_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    identity_key TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    mac TEXT,
+    hostname TEXT,
+    device_type TEXT,
+    services TEXT NOT NULL DEFAULT '[]',
+    subnet TEXT,
+    detection_confidence REAL NOT NULL DEFAULT 0.1,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(run_id, identity_key, ip)
+  )`);
+
   await rawRun(`CREATE TABLE IF NOT EXISTS network_ranges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL,
@@ -330,6 +346,7 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_created_at ON network_events(created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_host_snapshots_run ON network_scan_host_snapshots(run_id,identity_key)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_mac ON network_hosts(mac)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_identity_key ON network_hosts(identity_key)");
