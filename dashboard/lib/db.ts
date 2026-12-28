@@ -186,6 +186,14 @@ export function initDb(): Promise<void> {
     last_seen TEXT NOT NULL,
     evidence_json TEXT NOT NULL DEFAULT '{}'
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_snmp_probes (
+    ip TEXT PRIMARY KEY,
+    subnet TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    last_attempt TEXT NOT NULL,
+    sys_name TEXT NOT NULL DEFAULT '',
+    details_json TEXT NOT NULL DEFAULT '{}'
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS network_switch_ports (
     switch_ip TEXT NOT NULL,
     mac TEXT NOT NULL,
@@ -397,6 +405,7 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_mac ON network_hosts(mac)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_identity_key ON network_hosts(identity_key)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_ports_mac ON network_switch_ports(mac)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_snmp_probes_attempt ON network_snmp_probes(last_attempt,status)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_ports_switch ON network_switch_ports(switch_ip,vlan_id)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_neighbors_name ON network_switch_neighbors(remote_system_name)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_ranges_last_seen ON network_ranges(last_seen)");
