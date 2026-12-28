@@ -307,6 +307,7 @@ async function loadDirectoryByIp(): Promise<DirectoryByIp> {
 }
 
 async function scanRange(
+  runId: number,
   subnet: string,
   cfg: ScanConfig,
   directoryByIp: DirectoryByIp,
@@ -405,6 +406,9 @@ async function scanRange(
         host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }),
         currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip
       ]);
+      const identityKey = currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip;
+      await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [runId, identityKey, SERVER_ID, host.ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics })]);
       found += 1;
     }
     onProgress(probedCount, hosts.length);
@@ -485,7 +489,7 @@ export async function scanServerNetworks() {
       }
       scannedRanges += 1;
       state.progress.currentRange = range.subnet;
-      const result = await scanRange(range.subnet, cfg, directoryByIp, gatewayIps, expired, (scanned, found) => {
+      const result = await scanRange(runId, range.subnet, cfg, directoryByIp, gatewayIps, expired, (scanned, found) => {
         state.progress.scannedHosts += scanned;
         state.progress.discoveredHosts += found;
         state.progress.percent = state.progress.totalHosts
@@ -536,6 +540,8 @@ export async function scanServerNetworks() {
           JSON.stringify({ methods: item.methods, evidence: item.evidence, diagnostics: { mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed" } }),
           identityKey
         ]);
+        await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          [runId, identityKey, SERVER_ID, item.ip, mac, item.hostname, classification.deviceType, JSON.stringify(item.services), "", classification.confidence, JSON.stringify({ methods: item.methods, evidence: item.evidence })]);
         discoveredHosts += previous.length ? 0 : 1;
       }
 
@@ -552,6 +558,8 @@ export async function scanServerNetworks() {
           JSON.stringify({ methods: ["ipv6-neighbor"], evidence: ["os-neighbor-cache", neighbor.state], diagnostics: { ipv6Neighbor: neighbor.state.toLowerCase() } }),
           identityKey
         ]);
+        await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          [runId, identityKey, SERVER_ID, neighbor.ip, neighbor.mac, "", "unknown", "[]", "", 0.25, JSON.stringify({ methods: ["ipv6-neighbor"], evidence: ["os-neighbor-cache", neighbor.state] })]);
       }
     }
 
