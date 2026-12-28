@@ -21,6 +21,13 @@ function parseServices(value: string) {
   catch { return []; }
 }
 
+function parseServiceDetails(value: string) {
+  try {
+    const parsed = JSON.parse(value || "{}")?.serviceDetails;
+    return Array.isArray(parsed) ? parsed.map((item: any) => `${item.name}:${item.port}:${item.product}:${item.version}`).sort().join("|") : "";
+  } catch { return ""; }
+}
+
 export async function GET() {
   await initDb();
   const runs = await all<any>(
@@ -71,6 +78,7 @@ export async function GET() {
     if ((before.hostname || "") !== (item.hostname || "")) changes.push("hostname");
     if ((before.device_type || "") !== (item.device_type || "")) changes.push("device_type");
     if (serviceProbeRan(before) && serviceProbeRan(item) && parseServices(before.services).sort().join("|") !== parseServices(item.services).sort().join("|")) changes.push("services");
+    if (serviceProbeRan(before) && serviceProbeRan(item) && parseServiceDetails(before.evidence_json) !== parseServiceDetails(item.evidence_json)) changes.push("service-version");
     if ((before.mac || "") !== (item.mac || "")) changes.push("mac");
     return changes.length ? [{ before, after: item, changes }] : [];
   });
