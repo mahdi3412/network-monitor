@@ -1,3 +1,4 @@
+import ThemeToggle from "./components/theme-toggle";
 import "./globals.css";
 
 export const metadata = {
@@ -9,19 +10,19 @@ const navigation = [
   { section: "نمایش و پایش", items: [
     { label: "نمای کلی", href: "/", icon: "◫", enabled: true },
     { label: "نقشه شبکه", href: "#", icon: "⌘", enabled: false },
-    { label: "اسکن شبکه", href: "/#scan", icon: "⌁", enabled: true },
+    { label: "اسکن شبکه", href: "/?view=network#scan", icon: "⌁", enabled: true },
     { label: "هشدارها و رخدادها", href: "#", icon: "◉", enabled: false }
   ]},
   { section: "دارایی‌ها", items: [
     { label: "سیستم‌ها و کلاینت‌ها", href: "/clients", icon: "▣", enabled: true },
-    { label: "موجودی نرم‌افزار", href: "/inventory", icon: "▤", enabled: true },
-    { label: "موجودی سخت‌افزار", href: "/inventory", icon: "▥", enabled: true },
-    { label: "تجهیزات جانبی", href: "/inventory", icon: "⌨", enabled: true },
+    { label: "موجودی نرم‌افزار", href: "/clients", icon: "▤", enabled: true },
+    { label: "موجودی سخت‌افزار", href: "/clients", icon: "▥", enabled: true },
+    { label: "تجهیزات جانبی", href: "/clients", icon: "⌨", enabled: true },
     { label: "دستگاه‌های بدون Agent", href: "/inventory/unmanaged", icon: "⌁", enabled: true },
     { label: "سرورها و سرویس‌ها", href: "#", icon: "▦", enabled: false }
   ]},
   { section: "مدیریت", items: [
-    { label: "کاربران و Active Directory", href: "/#directory", icon: "◎", enabled: true },
+    { label: "کاربران و Active Directory", href: "/?view=network#directory", icon: "◎", enabled: true },
     { label: "گزارش‌ها", href: "#", icon: "▥", enabled: false },
     { label: "تنظیمات", href: "#", icon: "⚙", enabled: false }
   ]}
@@ -73,7 +74,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <div className="topbar-title">مدیریت و پایش زیرساخت شبکه</div>
               </div>
               <div className="topbar-actions">
-                <a className="topbar-action" href="/clients">مدیریت کلاینت‌ها</a>
+                <ThemeToggle />\n                <a className="topbar-action" href="/clients">مدیریت کلاینت‌ها</a>
                 <a className="topbar-action topbar-action-primary" href="/inventory">مشاهده دارایی‌ها</a>
               </div>
             </header>
