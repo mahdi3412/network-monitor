@@ -74,7 +74,7 @@ export default function EventsPage() {
           <h1>هشدارها و رخدادها</h1>
           <p className="muted">رخدادهای واقعی ثبت‌شده توسط موتور کشف شبکه؛ موارد جدید و دستگاه‌هایی که پس از غیبت دوباره دیده شده‌اند.</p>
         </div>
-        <button className="refresh" onClick={() => { setLoading(true); load(); }}>به‌روزرسانی</button>
+        <button className="refresh" onClick={() => { setLoading(true); void load(); }}>به‌روزرسانی</button>
       </div>
 
       <div className="events-summary">
