@@ -18,7 +18,7 @@ type HostRow = {
 type TopologyNode = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
-  services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[];
+  services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
 type TopologyEdge = {
   id: string; source: string; target: string; relation: string;
@@ -109,6 +109,15 @@ export async function GET() {
     const agentClassification = agentClient ? classifyDevice({ directoryOperatingSystem: String(agentClient.os || ""), hostname: String(agentClient.hostname || ""), mac: String(agentClient.mac || "") }) : null;
     const type = isGateway ? "router" : String(primary.device_type && primary.device_type !== "unknown" ? primary.device_type : agentClassification?.deviceType || "unknown");
     const services = Array.from(new Set(group.flatMap((item) => parseJson(item.services, []))));
+    const diagnostics = group.reduce<Record<string,string>>((acc,item) => {
+      const parsed = parseJson(item.evidence_json, {});
+      const values = parsed.diagnostics && typeof parsed.diagnostics === "object" ? parsed.diagnostics : parseJson(item.identity_diagnostics || null, {});
+      for (const [key,value] of Object.entries(values || {})) {
+        const next = String(value);
+        if (!acc[key] || next === "success" || next === "high-confidence") acc[key] = next;
+      }
+      return acc;
+    }, {});
     const evidence = Array.from(new Set([
       ...group.flatMap((item) => {
         const parsed = parseJson(item.evidence_json, {});
@@ -124,7 +133,7 @@ export async function GET() {
       ip: primary.ip || agentClient?.ip, ips: allIps, mac: mac || agentClient?.mac || undefined, subnet: primary.subnet || undefined,
       vendor: primary.device_vendor || undefined,
       confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), matchingClients.length ? 0.98 : 0),
-      status, services, agentManaged, lastSeen, evidence
+      status, services, agentManaged, lastSeen, evidence, diagnostics
     });
     for (const item of group) if (item.agent_id !== "__server__") representedAgentIds.add(item.agent_id);
     for (const client of matchingClients) representedAgentIds.add(String(client.agent_id));
@@ -155,7 +164,8 @@ export async function GET() {
     if (!nodes.some((node) => node.id === id)) {
       nodes.push({
         id, kind: "switch", label: neighbor.systemName || stable,
-        confidence: 0.95, evidence: ["lldp-direct-neighbor", "interface:" + neighbor.interfaceName, "port:" + neighbor.portId]
+        confidence: 0.95, evidence: ["lldp-direct-neighbor", "interface:" + neighbor.interfaceName, "port:" + neighbor.portId],
+        diagnostics: { lldp: "success" }
       });
     }
     edges.push({
@@ -177,7 +187,8 @@ export async function GET() {
       label: String(client.hostname || ip), ip, mac: mac || undefined,
       confidence: 0.98, status: faStatus(client.last_seen, 1, onlineMs, recentMs),
       agentManaged: true, lastSeen: client.last_seen,
-      evidence: ["authenticated-agent-heartbeat", client.os || "", client.os_version || ""].filter(Boolean)
+      evidence: ["authenticated-agent-heartbeat", client.os || "", client.os_version || ""].filter(Boolean),
+      diagnostics: { agentHeartbeat: "success", networkDiscovery: "not-yet-correlated" }
     });
   }
 
