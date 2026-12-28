@@ -93,7 +93,7 @@ export default function TopologyPage() {
         .map((edge) => data.nodes.find((node) => node.id === edge.source))
         .filter((node): node is Node => Boolean(node && visibleIds.has(node.id)))
         .sort((a,b) => (a.status === "online" ? 0 : a.status === "recent" ? 1 : 2) - (b.status === "online" ? 0 : b.status === "recent" ? 1 : 2));
-      const shown = connected.slice(0, 15);
+      const shown = connected;
       shown.forEach((node,i) => {
         const col = i % 3, row = Math.floor(i / 3);
         const x = center - 82 + col * 82;
@@ -103,7 +103,7 @@ export default function TopologyPage() {
       maxRows = Math.max(maxRows, Math.ceil(shown.length / 3));
     });
     const mappedIds = new Set(data.edges.filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
-    const unassigned = filtered.filter((node) => !mappedIds.has(node.id)).slice(0, 18);
+    const unassigned = filtered.filter((node) => !mappedIds.has(node.id));
     unassigned.forEach((node,index) => {
       const col = index % 6, row = Math.floor(index / 6);
       const x = (width / 7) * (col + 1);
