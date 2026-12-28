@@ -207,13 +207,19 @@ export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string;
     const result: Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string }> = [];
     const interfaces = data?.lldp?.interface || {};
     for (const [interfaceName, value] of Object.entries<any>(interfaces)) {
-      const neighbors = Array.isArray(value?.chassis) ? value.chassis : [];
-      for (const neighbor of neighbors) {
+      const rawNeighbors = value?.chassis;
+      const neighbors = Array.isArray(rawNeighbors) ? rawNeighbors : rawNeighbors && typeof rawNeighbors === "object" ? Object.values(rawNeighbors) : [];
+      const field = (item: any): string => {
+        if (Array.isArray(item)) return String(item[0]?.value || item[0]?.id?.value || "");
+        if (item && typeof item === "object") return String(item.value || item.id?.value || "");
+        return String(item || "");
+      };
+      for (const neighbor of neighbors as any[]) {
         result.push({
           interfaceName,
-          systemName: String(neighbor?.name?.[0]?.value || neighbor?.descr?.[0]?.value || ""),
-          portId: String(neighbor?.port?.[0]?.id?.value || ""),
-          chassisId: String(neighbor?.id?.value || "")
+          systemName: field(neighbor?.name) || field(neighbor?.descr),
+          portId: field(neighbor?.port?.id) || field(neighbor?.port),
+          chassisId: field(neighbor?.id) || field(neighbor?.chassisid)
         });
       }
     }
