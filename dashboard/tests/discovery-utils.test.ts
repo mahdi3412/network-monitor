@@ -52,3 +52,11 @@ test("host identity correlation prefers a stable MAC over changing IP addresses"
   assert.equal(merged.length, 2);
   assert.equal(merged.find((row) => row.mac)?.ip, "192.0.2.20");
 });
+
+test("locally administered and multicast MACs are not used as stable device identities", () => {
+  const rows = [
+    { ip: "192.0.2.40", mac: "02:11:22:33:44:55", last_seen: "2026-12-28T10:00:00Z" },
+    { ip: "192.0.2.41", mac: "02:11:22:33:44:55", last_seen: "2026-12-28T11:00:00Z" }
+  ];
+  assert.equal(mergeHostIdentity(rows).length, 2);
+});
