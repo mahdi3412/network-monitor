@@ -1,6 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import net from "node:net";
+import tls from "node:tls";
 import dns from "node:dns/promises";
 import { all, initDb, run, runWithId } from "./db";
 import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./network-ranges";
@@ -64,6 +65,18 @@ const tcpPorts = [
   { port: 515, name: "LPD" },
   { port: 554, name: "RTSP" },
   { port: 5060, name: "SIP" },
+  { port: 21, name: "FTP" },
+  { port: 23, name: "TELNET" },
+  { port: 25, name: "SMTP" },
+  { port: 110, name: "POP3" },
+  { port: 143, name: "IMAP" },
+  { port: 389, name: "LDAP" },
+  { port: 3306, name: "MYSQL" },
+  { port: 5432, name: "POSTGRES" },
+  { port: 6379, name: "REDIS" },
+  { port: 8080, name: "HTTP-ALT" },
+  { port: 8443, name: "HTTPS-ALT" },
+  { port: 1433, name: "MSSQL" },
   { port: 5000, name: "NAS" },
   { port: 5001, name: "NAS" }
 ];
@@ -202,17 +215,70 @@ async function readServiceBanner(ip: string, port: number, request = ""): Promis
   });
 }
 
+async function readTlsCertificate(ip: string, port: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = tls.connect({
+      host: ip, port, rejectUnauthorized: false,
+      ...(net.isIP(ip) ? {} : { servername: ip })
+    });
+    let settled = false;
+    const finish = (value: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(value.slice(0, 512));
+    };
+    const timer = setTimeout(() => finish(""), 1800);
+    socket.setTimeout(1800);
+    socket.once("secureConnect", () => {
+      const certificate = socket.getPeerCertificate();
+      const subject = typeof certificate.subject?.CN === "string" ? certificate.subject.CN : "";
+      const issuer = typeof certificate.issuer?.CN === "string" ? certificate.issuer.CN : "";
+      finish([
+        socket.getProtocol() || "TLS",
+        subject ? "subjectCN=" + subject : "",
+        issuer ? "issuerCN=" + issuer : "",
+        certificate.valid_to ? "validTo=" + certificate.valid_to : ""
+      ].filter(Boolean).join(" "));
+    });
+    socket.once("timeout", () => finish(""));
+    socket.once("error", () => finish(""));
+  });
+}
+
 async function probeServiceDetails(ip: string, services: string[]): Promise<ServiceVersionEvidence[]> {
+  const httpRequest = "HEAD / HTTP/1.0\r\nHost: " + ip + "\r\nConnection: close\r\n\r\n";
   const probes = [
     { name: "SSH", port: 22, request: "" },
-    { name: "HTTP", port: 80, request: `HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n` },
-    { name: "IPP", port: 631, request: `HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n` },
-    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n" }
+    { name: "HTTP", port: 80, request: httpRequest },
+    { name: "IPP", port: 631, request: httpRequest },
+    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n" },
+    { name: "FTP", port: 21, request: "SYST\r\n" },
+    { name: "SMTP", port: 25, request: "EHLO network-monitor.local\r\n" },
+    { name: "POP3", port: 110, request: "CAPA\r\n" },
+    { name: "IMAP", port: 143, request: "A001 CAPABILITY\r\n" },
+    { name: "TELNET", port: 23, request: "" },
+    { name: "MYSQL", port: 3306, request: "" },
+    { name: "REDIS", port: 6379, request: "INFO server\r\n" },
+    { name: "HTTP-ALT", port: 8080, request: httpRequest },
+    { name: "WINRM", port: 5985, request: "HEAD /wsman HTTP/1.0\r\nHost: " + ip + "\r\nConnection: close\r\n\r\n" },
+    { name: "LDAP", port: 389, request: "" }
   ].filter((probe) => services.includes(probe.name));
-  return mapInBatches(probes, 2, 0, async (probe) => {
+  const plain = await mapInBatches(probes, 2, 0, async (probe) => {
     const banner = await readServiceBanner(ip, probe.port, probe.request);
     return banner ? parseServiceBanner(probe.name, probe.port, banner) : null;
-  }).then((items) => items.filter((item): item is ServiceVersionEvidence => Boolean(item)));
+  });
+  const secureProbes = [
+    { name: "HTTPS", port: 443 },
+    { name: "WINRMS", port: 5986 },
+    { name: "HTTPS-ALT", port: 8443 }
+  ].filter((probe) => services.includes(probe.name));
+  const secure = await mapInBatches(secureProbes, 2, 0, async (probe) => {
+    const banner = await readTlsCertificate(ip, probe.port);
+    return banner ? parseServiceBanner(probe.name, probe.port, banner) : null;
+  });
+  return [...plain, ...secure].filter((item): item is ServiceVersionEvidence => Boolean(item));
 }
 
 function readBerTlv(packet: Buffer, offset: number) {
