@@ -38,6 +38,17 @@ function faDate(value?: string) {
 function statusLabel(status?: string) {
   return status === "online" ? "آنلاین" : status === "recent" ? "اخیراً دیده‌شده" : status === "offline" ? "آفلاین" : "—";
 }
+function edgeLabel(relation: string) {
+  const labels: Record<string,string> = {
+    "subnet-membership": "عضویت منطقی در Subnet",
+    "default-gateway": "مسیر Gateway",
+    "server-subnet": "اتصال منطقی سرور به Subnet",
+    "lldp-adjacency": "همسایگی مستقیم LLDP",
+    "cdp-adjacency": "همسایگی مستقیم CDP",
+    "snmp-fdb-port": "اتصال پورت سوئیچ از SNMP FDB"
+  };
+  return labels[relation] || relation;
+}
 
 export default function TopologyPage() {
   const [data, setData] = useState<Topology | null>(null);
@@ -149,7 +160,7 @@ export default function TopologyPage() {
                 const source = positioned.nodes.find((node) => node.id === edge.source);
                 const target = positioned.nodes.find((node) => node.id === edge.target);
                 if (!source || !target) return null;
-                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "direct link evidence" : "logical relationship"}{edge.vlanId ? " · VLAN " + edge.vlanId : ""} · confidence {Math.round(edge.confidence * 100)}%{edge.observedAt ? " · observed " + new Date(edge.observedAt).toLocaleString("fa-IR") : ""}</title></g>;
+                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edgeLabel(edge.relation)} · {edge.physical ? "شاهد اتصال مستقیم" : "رابطه منطقی"}{edge.vlanId ? " · VLAN " + edge.vlanId : ""} · confidence {Math.round(edge.confidence * 100)}%{edge.observedAt ? " · observed " + new Date(edge.observedAt).toLocaleString("fa-IR") : ""}</title></g>;
               })}
               {positioned.nodes.map((node) => {
                 const isSubnet = node.kind === "subnet";
@@ -195,7 +206,7 @@ export default function TopologyPage() {
           {selected.services?.length ? <p>سرویس‌ها: {selected.services.join("، ")}</p> : null}
           <div><b>شواهد تشخیص</b><p className="muted">{selected.evidence.join(" · ") || "شواهدی ثبت نشده است."}</p></div>
           <div><b>وضعیت روش‌های کشف</b><p className="muted">{Object.entries(selected.diagnostics || {}).map(([method,result]) => method + ": " + result).join(" · ") || "وضعیت روش‌ها ثبت نشده است."}</p></div>
-          <div><b>ارتباطات ثبت‌شده</b><p className="muted">{selectedEdges.map((edge) => edge.relation + " (" + Math.round(edge.confidence * 100) + "%)").join(" · ") || "ارتباطی ثبت نشده است."}</p></div>
+          <div><b>ارتباطات ثبت‌شده</b><p className="muted">{selectedEdges.map((edge) => edgeLabel(edge.relation) + (edge.vlanId ? " · VLAN " + edge.vlanId : "") + " (" + Math.round(edge.confidence * 100) + "%)").join(" · ") || "ارتباطی ثبت نشده است."}</p></div>
         </section>
       )}
 
