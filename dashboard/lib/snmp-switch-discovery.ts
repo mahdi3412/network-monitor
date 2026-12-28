@@ -236,13 +236,16 @@ function mapNeighborRows(
   nameRows: SnmpVarBind[],
   portRows: SnmpVarBind[],
   descriptionRows: SnmpVarBind[],
-  root: string
+  chassisRoot: string,
+  nameRoot: string,
+  portRoot: string,
+  descriptionRoot: string
 ): SwitchNeighbor[] {
-  const names = new Map(nameRows.map((item) => [suffix(item.oid, root).slice(-3).join("."), item.value]));
-  const ports = new Map(portRows.map((item) => [suffix(item.oid, root).slice(-3).join("."), item.value]));
-  const descriptions = new Map(descriptionRows.map((item) => [suffix(item.oid, root).slice(-3).join("."), item.value]));
+  const names = new Map(nameRows.map((item) => [suffix(item.oid, nameRoot).slice(-3).join("."), item.value]));
+  const ports = new Map(portRows.map((item) => [suffix(item.oid, portRoot).slice(-3).join("."), item.value]));
+  const descriptions = new Map(descriptionRows.map((item) => [suffix(item.oid, descriptionRoot).slice(-3).join("."), item.value]));
   return chassisRows.map((item) => {
-    const index = suffix(item.oid, root).slice(-3).join(".");
+    const index = suffix(item.oid, chassisRoot).slice(-3).join(".");
     const parts = index.split(".");
     return {
       protocol,
@@ -292,7 +295,7 @@ export function parseSwitchTables(input: {
     ...Array.from(fdbToVlan.values())
   ].filter((id) => Number.isInteger(id) && id > 0 && id <= 4094));
   const vlans = Array.from(vlanIds).sort((a,b)=>a-b).map((vlanId) => ({ vlanId, name: vlanNames.get(vlanId) || "" }));
-  const lldp = mapNeighborRows("LLDP", input.lldpChassis, input.lldpNames, input.lldpPorts, input.lldpDescriptions, OID.lldpChassis);
+  const lldp = mapNeighborRows("LLDP", input.lldpChassis, input.lldpNames, input.lldpPorts, input.lldpDescriptions, OID.lldpChassis, OID.lldpSystemName, OID.lldpPort, OID.lldpPortDescription);
   const cdpRoot = OID.cdpDeviceId;
   const cdp = input.cdpNames.map((item) => {
     const index = suffix(item.oid, cdpRoot).slice(-2).join(".");
