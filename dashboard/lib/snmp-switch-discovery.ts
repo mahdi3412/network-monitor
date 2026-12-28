@@ -171,10 +171,10 @@ function macFromSuffix(parts: number[]): string {
 }
 function vendorFromDescription(value: string): string {
   const text = value.toLowerCase();
-  if (/cisco/.test(text)) return "Cisco";
+  if (/cisco|1\.3\.6\.1\.4\.1\.9(?:\.|$)/.test(text)) return "Cisco";
   if (/aruba|hewlett.?packard|hpe|procurve/.test(text)) return "Hewlett Packard Enterprise";
-  if (/juniper/.test(text)) return "Juniper";
-  if (/fortinet|fortigate/.test(text)) return "Fortinet";
+  if (/juniper|1\.3\.6\.1\.4\.1\.2636(?:\.|$)/.test(text)) return "Juniper";
+  if (/fortinet|fortigate|1\.3\.6\.1\.4\.1\.12356(?:\.|$)/.test(text)) return "Fortinet";
   if (/ubiquiti|unifi/.test(text)) return "Ubiquiti";
   if (/mikrotik/.test(text)) return "MikroTik";
   if (/tp-link|tplink/.test(text)) return "TP-Link";
@@ -303,7 +303,7 @@ export function parseSwitchTables(input: {
   });
   const neighbors = [...lldp, ...cdp];
   const vendor = vendorFromDescription(input.sysDescr + " " + input.sysObjectId);
-  const isSwitch = Boolean(ports.size || neighbors.length || /switch|catalyst|nexus|procurve|aruba|juniper|exos|ethernet.?switch|routeros/i.test(input.sysDescr));
+  const isSwitch = Boolean(ports.size || neighbors.length || (input.bridgePorts.length > 0 && vendor) || /switch|catalyst|nexus|procurve|aruba|juniper|exos|ethernet.?switch|routeros/i.test(input.sysDescr));
   return {
     ip: input.ip, sysName: input.sysName, sysDescr: input.sysDescr, sysObjectId: input.sysObjectId,
     vendor, isSwitch, ports: Array.from(ports.values()), vlans, neighbors,
