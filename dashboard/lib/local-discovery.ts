@@ -413,6 +413,14 @@ async function snmpGetBulk(ip: string, community: string, oid: number[], repetit
   });
 }
 
+function compareOid(left: number[], right: number[]) {
+  const length = Math.min(left.length, right.length);
+  for (let index = 0; index < length; index++) {
+    if (left[index] !== right[index]) return left[index] - right[index];
+  }
+  return left.length - right.length;
+}
+
 function oidStartsWith(oid: number[], prefix: number[]) {
   return oid.length >= prefix.length && prefix.every((part, index) => oid[index] === part);
 }
@@ -432,7 +440,7 @@ async function walkFdbTable(ip: string, community: string, base: number[], vlanI
     let progressed = false;
     for (const binding of bindings) {
       if (!oidStartsWith(binding.oid, base)) return rows;
-      if (binding.oid.length <= cursor.length) continue;
+      if (compareOid(binding.oid, cursor) <= 0) continue;
       cursor = binding.oid;
       progressed = true;
       if (binding.tag !== 0x02) continue;
