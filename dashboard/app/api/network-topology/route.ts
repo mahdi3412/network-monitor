@@ -3,7 +3,7 @@ import { all, initDb } from "../../../lib/db";
 import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server-network";
 import { getEffectiveScanConfig } from "../../../lib/scan-settings";
 import { getLldpNeighbors } from "../../../lib/local-discovery";
-import { stableMacIdentity } from "../../../lib/discovery-utils";
+import { classifyDevice, stableMacIdentity } from "../../../lib/discovery-utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -97,24 +97,37 @@ export async function GET() {
     const primary = group[0];
     const ips = Array.from(new Set(group.map((item) => item.ip)));
     const mac = String(primary.mac || "");
-    const isGateway = ips.some((ip) => gatewaySet.has(ip));
-    const agentManaged = group.some((item) => item.agent_id !== "__server__");
-    const type = isGateway ? "router" : String(primary.device_type || "unknown");
+    const stableMac = identity.startsWith("mac:") ? identity.slice(4) : "";
+    const matchingClients = clients.filter((client) =>
+      ips.includes(String(client.ip || "")) || Boolean(stableMac && stableMacIdentity(client.mac || "") === stableMac)
+    );
+    const agentClient = matchingClients.slice().sort((a,b) => Date.parse(String(b.last_seen || "")) - Date.parse(String(a.last_seen || "")))[0];
+    const clientIps = matchingClients.map((client) => String(client.ip || "")).filter(Boolean);
+    const allIps = Array.from(new Set([...ips, ...clientIps]));
+    const isGateway = allIps.some((ip) => gatewaySet.has(ip));
+    const agentManaged = matchingClients.length > 0 || group.some((item) => item.agent_id !== "__server__");
+    const agentClassification = agentClient ? classifyDevice({ directoryOperatingSystem: String(agentClient.os || ""), hostname: String(agentClient.hostname || ""), mac: String(agentClient.mac || "") }) : null;
+    const type = isGateway ? "router" : String(primary.device_type && primary.device_type !== "unknown" ? primary.device_type : agentClassification?.deviceType || "unknown");
     const services = Array.from(new Set(group.flatMap((item) => parseJson(item.services, []))));
-    const evidence = Array.from(new Set(group.flatMap((item) => {
-      const parsed = parseJson(item.evidence_json, {});
-      return [...(Array.isArray(parsed.evidence) ? parsed.evidence : []), ...(Array.isArray(parsed.methods) ? parsed.methods : []), String(item.method || "")].filter(Boolean);
-    })));
+    const evidence = Array.from(new Set([
+      ...group.flatMap((item) => {
+        const parsed = parseJson(item.evidence_json, {});
+        return [...(Array.isArray(parsed.evidence) ? parsed.evidence : []), ...(Array.isArray(parsed.methods) ? parsed.methods : []), String(item.method || "")].filter(Boolean);
+      }),
+      ...matchingClients.map(() => "authenticated-agent-heartbeat")
+    ]));
     const id = "device:" + identity;
-    const status = faStatus(primary.last_seen, primary.reachable, onlineMs, recentMs);
+    const lastSeen = [primary.last_seen, ...matchingClients.map((client) => String(client.last_seen || ""))].sort((a,b) => Date.parse(b) - Date.parse(a))[0] || primary.last_seen;
+    const status = faStatus(lastSeen, primary.reachable || matchingClients.length > 0 ? 1 : 0, onlineMs, recentMs);
     nodes.push({
-      id, kind: type, label: deviceLabel(type, primary.hostname, primary.ip),
-      ip: primary.ip, ips, mac: mac || undefined, subnet: primary.subnet || undefined,
+      id, kind: type, label: deviceLabel(type, primary.hostname || agentClient?.hostname || null, primary.ip || agentClient?.ip || ""),
+      ip: primary.ip || agentClient?.ip, ips: allIps, mac: mac || agentClient?.mac || undefined, subnet: primary.subnet || undefined,
       vendor: primary.device_vendor || undefined,
-      confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1))),
-      status, services, agentManaged, lastSeen: primary.last_seen, evidence
+      confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), matchingClients.length ? 0.98 : 0),
+      status, services, agentManaged, lastSeen, evidence
     });
     for (const item of group) if (item.agent_id !== "__server__") representedAgentIds.add(item.agent_id);
+    for (const client of matchingClients) representedAgentIds.add(String(client.agent_id));
     const memberships = Array.from(new Set(group.map((item) => item.subnet).filter(Boolean) as string[]));
     for (const subnet of memberships) {
       if (!subnetSources.has(subnet)) {
