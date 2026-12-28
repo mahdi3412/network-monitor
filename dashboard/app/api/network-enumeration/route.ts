@@ -34,7 +34,7 @@ export async function GET() {
     limitations: [
       "DHCP فقط با متغیرهای NETWORK_DHCP_SERVER و NETWORK_DHCP_SCOPE و دسترسی مجاز حساب سرویس خوانده می‌شود؛ در غیر این صورت غیرفعال است.",
       "IPv6 فعلاً از جدول Neighbor سیستم‌عامل خوانده می‌شود و اسکن فعال کل Prefix انجام نمی‌شود.",
-      "LLDP فقط در صورت نصب و دسترسی lldpcli روی میزبان Dashboard گزارش می‌شود."
+      "LLDP فقط در صورت دسترسی ابزار بومی Windows یا lldpcli در Linux گزارش می‌شود."
     ]
   };
   memo = { at: Date.now(), body: JSON.stringify(body) };
