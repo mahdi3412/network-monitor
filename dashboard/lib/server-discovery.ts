@@ -747,6 +747,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       }
     }
 
+    state.progress.discoveredHosts = discoveredHosts;
     const cancelled = state.cancelRequested;
     const timedOut = Date.now() > deadline;
     const finalStatus = cancelled ? "cancelled" : partial || timedOut ? "partial" : "success";
