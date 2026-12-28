@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { all, initDb } from "../../../lib/db";
 import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server-network";
 import { getEffectiveScanConfig } from "../../../lib/scan-settings";
+import { getLldpNeighbors } from "../../../lib/local-discovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,14 +45,15 @@ function deviceLabel(type: string, hostname: string | null, ip: string) {
 
 export async function GET() {
   await initDb();
-  const [hosts, clients, ranges, detected, gateways, config] = await Promise.all([
+  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors] = await Promise.all([
     all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,services,method,last_seen,reachable,missed_scans
       FROM network_hosts ORDER BY last_seen DESC`),
     all<any>("SELECT agent_id,ip,mac,hostname,os,os_version,last_seen FROM clients ORDER BY last_seen DESC"),
     all<any>("SELECT subnet,source,last_seen FROM network_ranges WHERE agent_id<>'__server_config__' ORDER BY subnet"),
     detectServerRanges(),
     detectDefaultGatewayIps(),
-    getEffectiveScanConfig()
+    getEffectiveScanConfig(),
+    getLldpNeighbors()
   ]);
 
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
@@ -131,6 +133,25 @@ export async function GET() {
     }
   }
 
+  // LLDP supplies a direct-neighbor fact for the Dashboard host; unlike subnet membership this is a real adjacency observation.
+  for (const neighbor of lldpNeighbors) {
+    const stable = neighbor.chassisId || neighbor.systemName || neighbor.portId;
+    if (!stable) continue;
+    const id = "lldp:" + stable;
+    if (!nodes.some((node) => node.id === id)) {
+      nodes.push({
+        id, kind: "switch", label: neighbor.systemName || stable,
+        confidence: 0.95, evidence: ["lldp-direct-neighbor", "interface:" + neighbor.interfaceName, "port:" + neighbor.portId]
+      });
+    }
+    edges.push({
+      id: "lldp-edge:" + id, source: "server:central", target: id,
+      relation: "lldp-adjacency", confidence: 0.95,
+      evidence: ["lldpcli-neighbor-advertisement", neighbor.interfaceName, neighbor.portId].filter(Boolean),
+      physical: false
+    });
+  }
+
   // Agent heartbeats can supply managed endpoint identities even before a discovery scan.
   for (const client of clients) {
     if (!client.ip || representedAgentIds.has(client.agent_id)) continue;
@@ -157,7 +178,7 @@ export async function GET() {
     },
     limitations: [
       "اتصال هر دستگاه به Subnet فقط عضویت منطقی در شبکه را نشان می‌دهد، نه اتصال فیزیکی به یک سوئیچ مشخص.",
-      "پیوند فیزیکی فقط پس از دریافت داده معتبر LLDP/CDP یا جدول MAC سوئیچ از SNMP قابل نمایش است.",
+      "همسایه مستقیم LLDP در صورت دسترسی lldpcli ثبت می‌شود؛ اتصال فیزیکی بقیه دستگاه‌ها فقط پس از داده معتبر LLDP/CDP یا جدول MAC سوئیچ از SNMP قابل نمایش است.",
       "درجه اطمینان نوع دستگاه از شواهد موجود محاسبه شده و ممکن است با داده‌های بیشتر تغییر کند."
     ]
   }, { headers: { "Cache-Control": "no-store" } });
