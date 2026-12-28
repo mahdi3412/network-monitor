@@ -45,6 +45,7 @@ export default function ReportsPage() {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [runs, setRuns] = useState<ScanRun[]>([]);
+  const [openEventCount, setOpenEventCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -61,6 +62,7 @@ export default function ReportsPage() {
       ]);
       setHosts(Array.isArray(hostData) ? hostData : []);
       setEvents(Array.isArray(eventData.events) ? eventData.events : []);
+      setOpenEventCount(Number(eventData.open || 0));
       setRuns(Array.isArray(scanData.recentRuns) ? scanData.recentRuns : []);
       setError("");
     } catch {
@@ -81,7 +83,7 @@ export default function ReportsPage() {
   }, 0), [hosts]);
 
   const online = hosts.filter((host) => host.status === "online").length;
-  const openEvents = events.filter((event) => !event.acknowledged_at).length;
+  const openEvents = openEventCount;
   const lastRun = runs[0];
 
   function exportHosts() {
