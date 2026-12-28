@@ -23,6 +23,9 @@ const HARDWARE_SCRIPT = [
   "foreach($x in @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID)){$friendly=([char[]]($x.UserFriendlyName|Where-Object {$_ -ne 0}) -join '');$maker=([char[]]($x.ManufacturerName|Where-Object {$_ -ne 0}) -join '');$items += [pscustomobject]@{componentType='monitor';componentKey=[string]$x.InstanceName;name=$friendly;manufacturer=$maker;model=$friendly;serialNumber=([char[]]($x.SerialNumberID|Where-Object {$_ -ne 0}) -join '');version=$null;capacityBytes=$null;details=@{productCode=([char[]]($x.ProductCodeID|Where-Object {$_ -ne 0}) -join '');active=$x.Active}}}",
   "foreach($x in @(Get-CimInstance Win32_Battery)){$items += [pscustomobject]@{componentType='battery';componentKey=[string]$x.DeviceID;name=$x.Name;manufacturer=$x.Manufacturer;model=$x.Chemistry;serialNumber=$x.SerialNumber;version=$null;capacityBytes=$null;details=@{designCapacity=$x.DesignCapacity;fullChargeCapacity=$x.FullChargeCapacity;estimatedChargeRemaining=$x.EstimatedChargeRemaining;status=$x.Status}}}",
   "try{$t=Get-Tpm -ErrorAction Stop;if($t.TpmPresent){$items += [pscustomobject]@{componentType='tpm';componentKey='tpm';name='Trusted Platform Module';manufacturer=$t.ManufacturerIdTxt;model=$t.ManufacturerIdTxt;serialNumber=$null;version=$t.ManufacturerVersion;capacityBytes=$null;details=@{present=$t.TpmPresent;ready=$t.TpmReady;enabled=$t.TpmEnabled;activated=$t.TpmActivated;owned=$t.TpmOwned;specVersion=$t.SpecVersion}}}}catch{}",
+  "foreach($x in @(Get-CimInstance Win32_Printer)){$key=if($x.PNPDeviceID){[string]$x.PNPDeviceID}else{[string]$x.Name};$items += [pscustomobject]@{componentType='printer';componentKey=$key;name=$x.Name;manufacturer=$x.Manufacturer;model=$x.DriverName;serialNumber=$null;version=$x.DriverVersion;capacityBytes=$null;details=@{driver=$x.DriverName;port=$x.PortName;isDefault=$x.Default;network=$x.Network;shared=$x.Shared;status=$x.PrinterStatus;workOffline=$x.WorkOffline}}}",
+  "foreach($x in @(Get-CimInstance Win32_Keyboard)){$items += [pscustomobject]@{componentType='keyboard';componentKey=([string]$x.PNPDeviceID+'|'+[string]$x.DeviceID);name=$x.Name;manufacturer=$x.Manufacturer;model=$x.Description;serialNumber=$null;version=$null;capacityBytes=$null;details=@{layout=$x.Layout;functionKeys=$x.NumberOfFunctionKeys;status=$x.Status;pnpDeviceId=$x.PNPDeviceID}}}",
+  "foreach($x in @(Get-CimInstance Win32_PointingDevice)){$items += [pscustomobject]@{componentType='mouse';componentKey=([string]$x.PNPDeviceID+'|'+[string]$x.DeviceID);name=$x.Name;manufacturer=$x.Manufacturer;model=$x.HardwareType;serialNumber=$null;version=$null;capacityBytes=$null;details=@{buttons=$x.NumberOfButtons;status=$x.Status;pnpDeviceId=$x.PNPDeviceID}}}",
   "$os=Get-CimInstance Win32_OperatingSystem",
   "if($os){$items += [pscustomobject]@{componentType='os';componentKey='os';name=$os.Caption;manufacturer=$os.Manufacturer;model=$os.OSArchitecture;serialNumber=$null;version=$os.Version;capacityBytes=$null;details=@{buildNumber=$os.BuildNumber;installDate=$os.InstallDate;lastBootUpTime=$os.LastBootUpTime;windowsDirectory=$os.WindowsDirectory;systemDrive=$os.SystemDrive}}}",
   "ConvertTo-Json -InputObject @($items) -Depth 6 -Compress"
@@ -31,14 +34,19 @@ const HARDWARE_SCRIPT = [
 const SOFTWARE_SCRIPT = [
   "$ErrorActionPreference='SilentlyContinue'",
   "$roots=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')",
-  "$apps=@(foreach($root in $roots){Get-ItemProperty -Path $root -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -and $_.SystemComponent -ne 1 -and $_.ParentKeyName -eq $null} | ForEach-Object {",
+  "try { Get-ChildItem Registry::HKEY_USERS -ErrorAction Stop | Where-Object {$_.PSChildName -match '^S-1-5-21-'} | ForEach-Object {",
+  "  $sid=$_.PSChildName",
+  "  $roots += 'Registry::HKEY_USERS\\'+$sid+'\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'",
+  "  $roots += 'Registry::HKEY_USERS\\'+$sid+'\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'",
+  "} } catch {}",
+  "$apps=@(foreach($root in $roots){Get-ItemProperty -Path $root -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName} | ForEach-Object {",
   "  $installDate=$null",
   "  if($_.InstallDate -match '^\\d{8}$'){try{$installDate=[datetime]::ParseExact($_.InstallDate,'yyyyMMdd',$null).ToString('yyyy-MM-dd')}catch{}}",
   "  $arch=if($root -like '*WOW6432Node*'){'x86'}else{'x64-or-native'}",
-  "  [pscustomobject]@{softwareKey=([string]$root+'|'+[string]$_.PSChildName);name=[string]$_.DisplayName;version=[string]$_.DisplayVersion;publisher=[string]$_.Publisher;installDate=$installDate;architecture=$arch;installLocation=[string]$_.InstallLocation;source='windows-uninstall-registry'}",
+  "  [pscustomobject]@{softwareKey=([string]$root+'|'+[string]$_.PSChildName);name=[string]$_.DisplayName;version=[string]$_.DisplayVersion;publisher=[string]$_.Publisher;installDate=$installDate;architecture=$arch;installLocation=[string]$_.InstallLocation;source=if($root -like '*HKEY_USERS*'){'per-user-registry'}else{'windows-uninstall-registry'}}",
   "}} | Sort-Object softwareKey -Unique | Select-Object -First 3000)",
   "ConvertTo-Json -InputObject @($apps) -Depth 4 -Compress"
-].join("\n");
+].join(\"\\n\");
 
 function runPowerShell(script, timeout) {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
