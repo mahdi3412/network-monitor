@@ -108,6 +108,9 @@ test("service banner parser extracts versions from FTP, SMTP, MySQL and Redis gr
   const redis = parseServiceBanner("REDIS", 6379, "# Server\\r\\nredis_version:7.2.4\\r\\n");
   assert.equal(redis.product, "Redis");
   assert.equal(redis.version, "7.2.4");
+  const tls = parseServiceBanner("HTTPS", 443, "TLSv1.3 subjectCN=portal.example.local issuerCN=Example CA");
+  assert.equal(tls.product, "TLS");
+  assert.equal(tls.version, "1.3");
   const imap = parseServiceBanner("IMAP", 143, "* OK Dovecot ready");
   assert.equal(imap.product, "Dovecot");
 });
