@@ -102,8 +102,16 @@ export default function TopologyPage() {
       });
       maxRows = Math.max(maxRows, Math.ceil(shown.length / 3));
     });
+    const mappedIds = new Set(data.edges.filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
+    const unassigned = filtered.filter((node) => !mappedIds.has(node.id)).slice(0, 18);
+    unassigned.forEach((node,index) => {
+      const col = index % 6, row = Math.floor(index / 6);
+      const x = (width / 7) * (col + 1);
+      const y = 330 + maxRows * 86 + 65 + row * 78;
+      nodes.push({ ...node, x, y }); positions.set(node.id,{x,y});
+    });
     const edges = data.edges.filter((edge) => positions.has(edge.source) && positions.has(edge.target));
-    return { width, height: Math.max(440, 330 + maxRows * 86), nodes, edges };
+    return { width, height: Math.max(440, 330 + maxRows * 86 + (unassigned.length ? 105 + Math.ceil(unassigned.length / 6) * 78 : 0)), nodes, edges };
   }, [data, filtered, subnets]);
 
   const selectedEdges = useMemo(() => data?.edges.filter((edge) => edge.source === selected?.id || edge.target === selected?.id) || [], [data, selected]);
