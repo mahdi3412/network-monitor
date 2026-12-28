@@ -10,7 +10,7 @@ export const metadata = {
 const navigation = [
   { section: "نمایش و پایش", items: [
     { label: "نمای کلی", href: "/", icon: "◫", enabled: true },
-    { label: "نقشه شبکه", href: "/?view=network#topology", icon: "⌘", enabled: true },
+    { label: "نقشه شبکه", href: "/topology", icon: "⌘", enabled: true },
     { label: "اسکن شبکه", href: "/?view=network#scan", icon: "⌁", enabled: true },
     { label: "هشدارها و رخدادها", href: "/events", icon: "◉", enabled: true }
   ]},
