@@ -355,7 +355,10 @@ export async function GET() {
       switches: switches.length,
       vlans: vlans.length,
       learnedMacs: switchPorts.length,
-      switchLinks: switchNeighbors.length
+      switchLinks: switchNeighbors.length,
+      snmpEnabled: Boolean(String(process.env.NETWORK_SNMP_COMMUNITY || "").trim()),
+      snmpResponders: snmpProbes.filter((item) => item.status !== "no-response").length,
+      snmpNoResponse: snmpProbes.filter((item) => item.status === "no-response").length
     },
     limitations: [
       "اتصال هر دستگاه به Subnet فقط عضویت منطقی در شبکه را نشان می‌دهد، نه اتصال فیزیکی به یک سوئیچ مشخص.",
