@@ -7,7 +7,7 @@ import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./net
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
-import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, stableMacIdentity } from "./discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, parseServiceBanner, stableMacIdentity, type ServiceVersionEvidence } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
 import { discoverMdns, discoverSsdp, enumerateInterfaces, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 
@@ -174,6 +174,46 @@ async function tcpConnectDiscovery(ip: string) {
   return open.some((item) => item.open);
 }
 
+async function readServiceBanner(ip: string, port: number, request = ""): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let buffer = Buffer.alloc(0);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(buffer.toString("utf8").replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g, "").slice(0, 512));
+    };
+    const timer = setTimeout(finish, 1200);
+    socket.setTimeout(1200);
+    socket.once("connect", () => { if (request) socket.write(request); });
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]).subarray(0, 512);
+      const text = buffer.toString("utf8");
+      if ((!request && text.includes("\\n")) || (request && (text.includes("\\r\\n\\r\\n") || text.includes("\\n\\n"))) || buffer.length >= 512) finish();
+    });
+    socket.once("timeout", finish);
+    socket.once("error", finish);
+    socket.once("close", finish);
+    try { socket.connect(port, ip); } catch { finish(); }
+  });
+}
+
+async function probeServiceDetails(ip: string, services: string[]): Promise<ServiceVersionEvidence[]> {
+  const probes = [
+    { name: "SSH", port: 22, request: "" },
+    { name: "HTTP", port: 80, request: `HEAD / HTTP/1.0\\r\\nHost: ${ip}\\r\\nConnection: close\\r\\n\\r\\n` },
+    { name: "IPP", port: 631, request: `HEAD / HTTP/1.0\\r\\nHost: ${ip}\\r\\nConnection: close\\r\\n\\r\\n` },
+    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\\r\\nCSeq: 1\\r\\n\\r\\n" }
+  ].filter((probe) => services.includes(probe.name));
+  return mapInBatches(probes, 2, 0, async (probe) => {
+    const banner = await readServiceBanner(ip, probe.port, probe.request);
+    return banner ? parseServiceBanner(probe.name, probe.port, banner) : null;
+  }).then((items) => items.filter((item): item is ServiceVersionEvidence => Boolean(item)));
+}
+
 function readBerTlv(packet: Buffer, offset: number) {
   if (offset + 2 > packet.length) return null;
   const tag = packet[offset];
@@ -282,6 +322,7 @@ type Found = {
   username: string;
   mac: string;
   services: string[];
+  serviceDetails: ServiceVersionEvidence[];
   deviceType: string;
   method: string;
   diagnostics: Record<string, string>;
@@ -304,6 +345,7 @@ async function describeHost(
   let username = "";
   let mac = arp.get(ip) || "";
   let services: string[] = [];
+  let serviceDetails: ServiceVersionEvidence[] = [];
   let deviceType = "unknown";
   let method = tcpDiscovered ? "tcp-connect" : latencyMs === null ? "arp" : "icmp";
   const diagnostics: Record<string, string> = { reverseDns: hostname ? "success" : "none", arp: mac ? "success" : "none", icmp: latencyMs === null ? "no-response" : "success", tcpConnect: tcpDiscovered ? "success" : cfg.profile === "full" ? "no-response" : "skipped" };
@@ -324,6 +366,8 @@ async function describeHost(
   if (cfg.profile === "full") {
     services = await tcpProbe(ip);
     diagnostics.tcpServices = services.length ? "success" : "none";
+    serviceDetails = await probeServiceDetails(ip, services);
+    diagnostics.serviceFingerprint = serviceDetails.length ? "success" : "no-banner";
     if (!hostname) {
       const snmp = await getSnmpIdentity(ip);
       hostname = snmp.hostname;
@@ -363,7 +407,7 @@ async function describeHost(
   });
   deviceType = classification.deviceType;
   diagnostics.deviceClassification = classification.confidence >= 0.75 ? "high-confidence" : classification.confidence >= 0.5 ? "medium-confidence" : "low-confidence";
-  return { ip, latencyMs, hostname, username, mac, services, deviceType, method, diagnostics,
+  return { ip, latencyMs, hostname, username, mac, services, serviceDetails, deviceType, method, diagnostics,
     vendor: classification.vendor, confidence: classification.confidence, evidence: classification.evidence };
 }
 
@@ -535,7 +579,7 @@ async function scanRange(
       await run(UPSERT_HOST, [
         SERVER_ID, host.ip, host.hostname, host.username, host.mac, "server", subnet, host.method,
         JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, (host.latencyMs !== null || host.method.includes("tcp-connect") || host.services.length > 0) ? 1 : 0, now, now, now,
-        host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }),
+        host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails }),
         currentMac ? "mac:" + currentMac : "ip:" + host.ip
       ]);
       const identityKey = currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip;
