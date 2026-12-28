@@ -174,6 +174,10 @@ export async function GET() {
       const id = "snmp-switch:" + switchIp;
       switchNode = { id, kind: "switch", label: String(row.switch_hostname || "SNMP switch"), ip: switchIp, confidence: 0.82, status: "unknown", agentManaged: false, evidence: ["snmp-bridge-forwarding-table"], diagnostics: { snmpFdb: "success" } };
       nodes.push(switchNode);
+    } else {
+      if (switchNode.kind === "unknown") switchNode.kind = "switch";
+      switchNode.confidence = Math.max(switchNode.confidence, 0.9);
+      switchNode.evidence = Array.from(new Set([...switchNode.evidence, "snmp-bridge-forwarding-table"]));
     }
     const endpointMac = normalizeMacAddress(String(row.endpoint_mac || ""));
     if (!endpointMac) continue;
