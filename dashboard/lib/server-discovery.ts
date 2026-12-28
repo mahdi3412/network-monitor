@@ -369,7 +369,7 @@ async function scanRange(
       probedCount = results.length;
       alive = results.filter((item) => item.latencyMs !== null);
     }
-    if (!alive.length) { onProgress(probedCount, 0); continue; }
+    if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
 
     // ping جدول ARP را تازه می‌کند؛ بعد از پروب خوانده می‌شود
     const arp = await getArpTable();
