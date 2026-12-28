@@ -45,30 +45,42 @@ export async function register(): Promise<void> {
         }
       : {};
 
-  // زمان‌بند همیشه تنظیمات پایدار را بررسی می‌کند تا تغییرات داشبورد بدون restart اعمال شوند.
+  // زمان‌بند هر ۳۰ ثانیه تنظیمات پایدار را بررسی می‌کند؛ تغییر فعال/غیرفعال بدون restart اعمال می‌شود.
+  let nextScanAt = Date.now() + 60_000;
+  let lastIntervalSeconds = 0;
   const triggerScan = async (): Promise<void> => {
-    let nextDelayMs = 30_000;
     try {
       const scan = await getEffectiveScanConfig();
-      if (scan.enabled) {
-        const response = await fetch(
-          `http://127.0.0.1:${port}/api/network-scan`,
-          { method: "POST", headers: adminHeaders, cache: "no-store" }
-        );
-        if (!response.ok) {
-          console.error(`[network-monitor] Automatic network scan failed: HTTP ${response.status}`);
+      if (!scan.enabled) {
+        nextScanAt = Date.now() + 30_000;
+        lastIntervalSeconds = scan.intervalSeconds;
+      } else {
+        if (lastIntervalSeconds && lastIntervalSeconds !== scan.intervalSeconds) {
+          nextScanAt = Math.min(nextScanAt, Date.now() + scan.intervalSeconds * 1000);
         }
-        nextDelayMs = scan.intervalSeconds * 1000;
+        lastIntervalSeconds = scan.intervalSeconds;
+        if (Date.now() >= nextScanAt) {
+          const response = await fetch(
+            `http://127.0.0.1:${port}/api/network-scan`,
+            { method: "POST", headers: adminHeaders, cache: "no-store" }
+          );
+          if (!response.ok) {
+            console.error(`[network-monitor] Automatic network scan failed: HTTP ${response.status}`);
+            nextScanAt = Date.now() + 30_000;
+          } else {
+            nextScanAt = Date.now() + scan.intervalSeconds * 1000;
+          }
+        }
       }
     } catch (error) {
       console.error("[network-monitor] Automatic network scan scheduler failed:", error);
+      nextScanAt = Date.now() + 30_000;
     } finally {
-      setTimeout(triggerScan, nextDelayMs);
+      setTimeout(triggerScan, 30_000);
     }
   };
 
-  console.log("[network-monitor] Scan scheduler started; settings are reloaded from SQLite.");
-  // اولین بررسی یک دقیقه پس از بالا آمدن سرور.
+  console.log("[network-monitor] Scan scheduler started; persisted settings are checked every 30 seconds.");
   setTimeout(triggerScan, 60_000);
 
   // همگام‌سازی دوره‌ای کاربران و در صورت درخواست، کامپیوترهای Active Directory.
