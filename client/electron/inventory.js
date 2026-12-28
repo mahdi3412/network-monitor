@@ -57,7 +57,8 @@ const SOFTWARE_SCRIPT = [
   "  if($_.InstallDate -match '^\\d{8}$'){try{$installDate=[datetime]::ParseExact($_.InstallDate,'yyyyMMdd',$null).ToString('yyyy-MM-dd')}catch{}}",
   "  $arch=if($root -like '*WOW6432Node*'){'x86'}else{'x64-or-native'}",
   "  [pscustomobject]@{softwareKey=([string]$root+'|'+[string]$_.PSChildName);name=[string]$_.DisplayName;version=[string]$_.DisplayVersion;publisher=[string]$_.Publisher;installDate=$installDate;architecture=$arch;installLocation=[string]$_.InstallLocation;source=if($root -like '*HKEY_USERS*'){'per-user-registry'}else{'windows-uninstall-registry'}}",
-  "}} | Sort-Object softwareKey -Unique | Select-Object -First 3000)",
+  "}})",
+  "$apps=@($apps | Sort-Object softwareKey -Unique | Select-Object -First 3000)",
   "ConvertTo-Json -InputObject @($apps) -Depth 4 -Compress"
 ].join("\n");
 
