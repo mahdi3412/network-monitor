@@ -118,7 +118,7 @@ export default function ScanPage() {
           <button className="refresh" onClick={saveProfile} disabled={saving}>{saving?"در حال ذخیره…":"ذخیره پروفایل"}</button>
         </div>
         <div className="scan-method-list">{methods.map((item)=> <span key={item}><i/> {item}</span>)}</div>
-        <p className="settings-help">DHCP Lease فقط پس از اتصال مجاز به DHCP Server قابل جمع‌آوری است. LLDP و CDP فقط در صورت پشتیبانی و نصب lldpd/lldpcli روی میزبان Dashboard در دسترس‌اند. IPv6 فعلاً از Neighbor Cache خوانده می‌شود و اسکن فعال Prefix انجام نمی‌شود.</p>
+        <p className="settings-help">DHCP Lease فقط پس از اتصال مجاز به DHCP Server قابل جمع‌آوری است. LLDP و CDP فقط در صورت پشتیبانی ابزار سیستم‌عامل (Windows NetAdapter یا lldpd/lldpcli در Linux) در دسترس‌اند. IPv6 فعلاً از Neighbor Cache خوانده می‌شود و اسکن فعال Prefix انجام نمی‌شود.</p>
       </section>
 
       <section className="scan-engine-card">
