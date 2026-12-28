@@ -66,7 +66,7 @@ function robocopy {
 }
 function icacls { $global:LASTEXITCODE = 0 }
 function Get-Process { param($Name,$ErrorAction) return @() }
-function Stop-Process { param($Force) }
+function Stop-Process { param([switch]$Force) }
 function Start-Sleep { param($Seconds) }
 function New-ScheduledTaskAction { param($Execute) return [pscustomobject]@{ Execute=$Execute } }
 function New-ScheduledTaskTrigger { param($AtLogOn) return [pscustomobject]@{ AtLogOn=$true } }
