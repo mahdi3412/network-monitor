@@ -250,7 +250,7 @@ export async function getDhcpLeases(): Promise<{ status: "disabled" | "unsupport
       hostname: String(item.HostName || "").trim(),
       state: String(item.AddressState || "").trim(),
       expiresAt: String(item.LeaseExpiryTime || "")
-    })).filter((item: DhcpLease) => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(item.ip));
+    })).filter((item: DhcpLease) => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(item.ip) && /^active$/i.test(item.state));
     return { status: "success", leases };
   } catch {
     return { status: "error", leases: [] };
