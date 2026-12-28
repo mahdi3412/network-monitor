@@ -123,6 +123,29 @@ export function initDb(): Promise<void> {
     error TEXT
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_scan_host_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    identity_key TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    mac TEXT,
+    hostname TEXT,
+    device_type TEXT,
+    services TEXT NOT NULL DEFAULT '[]',
+    subnet TEXT,
+    detection_confidence REAL NOT NULL DEFAULT 0.1,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(run_id, identity_key, ip)
+  )`);
+
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_scan_run_ranges (
+    run_id INTEGER NOT NULL,
+    subnet TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    PRIMARY KEY(run_id, subnet)
+  )`);
+
   await rawRun(`CREATE TABLE IF NOT EXISTS network_ranges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL,
@@ -310,6 +333,18 @@ export function initDb(): Promise<void> {
   if (!networkHosts.some((column) => column.name === "missed_scans")) {
     additions.push("ALTER TABLE network_hosts ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0");
   }
+  if (!networkHosts.some((column) => column.name === "device_vendor")) {
+    additions.push("ALTER TABLE network_hosts ADD COLUMN device_vendor TEXT");
+  }
+  if (!networkHosts.some((column) => column.name === "detection_confidence")) {
+    additions.push("ALTER TABLE network_hosts ADD COLUMN detection_confidence REAL NOT NULL DEFAULT 0.1");
+  }
+  if (!networkHosts.some((column) => column.name === "evidence_json")) {
+    additions.push("ALTER TABLE network_hosts ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!networkHosts.some((column) => column.name === "identity_key")) {
+    additions.push("ALTER TABLE network_hosts ADD COLUMN identity_key TEXT");
+  }
 
   // Run migrations sequentially inside the initialization queue; never enqueue public all()/run() here.
   for (const sql of additions) await rawRun(sql);
@@ -318,7 +353,11 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_created_at ON network_events(created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_host_snapshots_run ON network_scan_host_snapshots(run_id,identity_key)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_run_ranges_run ON network_scan_run_ranges(run_id,status)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_mac ON network_hosts(mac)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_identity_key ON network_hosts(identity_key)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_ranges_last_seen ON network_ranges(last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username ON directory_users(username)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_computers_dns ON directory_computers(dns_host_name)");
