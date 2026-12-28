@@ -105,13 +105,13 @@ test("service banner parser extracts versions from FTP, SMTP, MySQL and Redis gr
   const mysql = parseServiceBanner("MYSQL", 3306, "8.0.36-log");
   assert.equal(mysql.product, "MySQL-compatible");
   assert.equal(mysql.version, "8.0.36-log");
-  const redis = parseServiceBanner("REDIS", 6379, "# Server\\r\\nredis_version:7.2.4\\r\\n");
+  const redis = parseServiceBanner("REDIS", 6379, "# Server\r\nredis_version:7.2.4\r\n");
   assert.equal(redis.product, "Redis");
   assert.equal(redis.version, "7.2.4");
   const tls = parseServiceBanner("HTTPS", 443, "TLSv1.3 subjectCN=portal.example.local issuerCN=Example CA");
   assert.equal(tls.product, "TLS");
   assert.equal(tls.version, "1.3");
-  const sip = parseServiceBanner("SIP", 5060, "SIP/2.0 200 OK\\r\\nServer: Asterisk/20.5.1\\r\\nContent-Length: 0");
+  const sip = parseServiceBanner("SIP", 5060, "SIP/2.0 200 OK\r\nServer: Asterisk/20.5.1\r\nContent-Length: 0");
   assert.equal(sip.product, "Asterisk");
   assert.equal(sip.version, "20.5.1");
   const imap = parseServiceBanner("IMAP", 143, "* OK Dovecot ready");
@@ -122,6 +122,6 @@ test("service version evidence survives non-Full scans and refreshes on Full sca
   const previous = [parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_9.6p1")];
   assert.deepEqual(preserveServiceVersionEvidence(previous, [], false), previous);
   assert.deepEqual(preserveServiceVersionEvidence(previous, [], true), []);
-  const current = [parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\\r\\nServer: nginx/1.24.0")];
+  const current = [parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\r\nServer: nginx/1.24.0")];
   assert.deepEqual(preserveServiceVersionEvidence(previous, current, true), current);
 });
