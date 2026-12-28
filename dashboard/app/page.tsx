@@ -156,7 +156,7 @@ export default function Home() {
     return () => { clearInterval(timer); clearInterval(healthTimer); };
   }, []);
 
-  const filteredClients = useMemo(() => {
+  useEffect(() => {\n    if (new URLSearchParams(window.location.search).get("view") === "network") setTab("network");\n  }, []);\n\n  const filteredClients = useMemo(() => {
     const q = query.toLowerCase();
     return clients.filter((c) =>
       [c.ip, c.hostname, c.username, c.first_name, c.last_name, c.personnel_id, c.mac]
