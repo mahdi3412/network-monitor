@@ -73,8 +73,8 @@ export default function ScanPage() {
     if(busy||scan?.scanning)return;
     setBusy(true);setMessage("");
     try{
-      const body=ip.trim()?{ip:ip.trim()}:subnet!=="all"?{subnet}:undefined;
-      const response=await fetch("/api/network-scan",{method:"POST",headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined,cache:"no-store"});
+      const body=ip.trim()?{ip:ip.trim()}:subnet!=="all"?{subnet}:{scope:"all"};
+      const response=await fetch("/api/network-scan",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),cache:"no-store"});
       const data=await response.json();
       if(!response.ok||!data.ok)throw new Error(data.error||"scan failed");
       setMessage(data.alreadyRunning?"اسکن دیگری در حال اجراست.":data.found===false?"برای این IP شواهد پاسخ‌گویی پیدا نشد.":"درخواست اسکن ثبت شد.");
