@@ -45,19 +45,26 @@ const HARDWARE_SCRIPT = [
 ].join("\n");
 
 const SOFTWARE_SCRIPT = [
-  "$ErrorActionPreference='SilentlyContinue'",
+  "$ErrorActionPreference='Stop'",
   "$roots=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')",
   "try { Get-ChildItem Registry::HKEY_USERS -ErrorAction Stop | Where-Object {$_.PSChildName -match '^S-1-5-21-'} | ForEach-Object {",
   "  $sid=$_.PSChildName",
   "  $roots += 'Registry::HKEY_USERS\\'+$sid+'\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'",
   "  $roots += 'Registry::HKEY_USERS\\'+$sid+'\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'",
   "} } catch {}",
-  "$apps=@(foreach($root in $roots){Get-ItemProperty -Path $root -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName} | ForEach-Object {",
-  "  $installDate=$null",
-  "  if($_.InstallDate -match '^\\d{8}$'){try{$installDate=[datetime]::ParseExact($_.InstallDate,'yyyyMMdd',$null).ToString('yyyy-MM-dd')}catch{}}",
-  "  $arch=if($root -like '*WOW6432Node*'){'x86'}else{'x64-or-native'}",
-  "  [pscustomobject]@{softwareKey=([string]$root+'|'+[string]$_.PSChildName);name=[string]$_.DisplayName;version=[string]$_.DisplayVersion;publisher=[string]$_.Publisher;installDate=$installDate;architecture=$arch;installLocation=[string]$_.InstallLocation;source=if($root -like '*HKEY_USERS*'){'per-user-registry'}else{'windows-uninstall-registry'}}",
-  "}} | Sort-Object softwareKey -Unique | Select-Object -First 3000)",
+  "$apps = @()",
+  "foreach($root in $roots) {",
+  "  $entries = @(Get-ItemProperty -Path $root -ErrorAction SilentlyContinue)",
+  "  foreach($entry in $entries) {",
+  "    if(-not $entry.DisplayName -or $entry.SystemComponent -eq 1 -or $entry.ParentKeyName) { continue }",
+  "    $installDate = $null",
+  "    if([string]$entry.InstallDate -match '^\\d{8}$') { try { $installDate = [datetime]::ParseExact([string]$entry.InstallDate,'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture).ToString('yyyy-MM-dd') } catch {} }",
+  "    $arch = if($root -like '*WOW6432Node*') { 'x86' } else { 'x64-or-native' }",
+  "    $source = if($root -like '*HKEY_USERS*') { 'per-user-registry' } else { 'windows-uninstall-registry' }",
+  "    $apps += [pscustomobject]@{ softwareKey=([string]$root+'|'+[string]$entry.PSChildName); name=[string]$entry.DisplayName; version=[string]$entry.DisplayVersion; publisher=[string]$entry.Publisher; installDate=$installDate; architecture=$arch; installLocation=[string]$entry.InstallLocation; source=$source }",
+  "  }",
+  "}",
+  "$apps = @($apps | Sort-Object -Property softwareKey -Unique | Select-Object -First 3000)",
   "ConvertTo-Json -InputObject @($apps) -Depth 4 -Compress"
 ].join("\n");
 
@@ -94,7 +101,13 @@ async function send(serverUrl, agentId, agentKey, inventoryType, items) {
     const detail = await response.text().catch(() => "");
     throw new Error("inventory HTTP " + response.status + (detail ? ": " + detail.slice(0, 300) : ""));
   }
-  return response.json().catch(() => ({}));
+  const result = await response.json().catch(() => ({}));
+  if (result?.ok !== true) throw new Error("inventory API did not confirm acceptance");
+  const accepted = Number(result?.itemCount);
+  if (!Number.isInteger(accepted) || accepted < 1 || accepted > items.length) {
+    throw new Error("inventory API returned an invalid accepted item count: " + String(result?.itemCount));
+  }
+  return result;
 }
 
 async function refreshOne(type, serverUrl, agentId, agentKey) {
@@ -131,4 +144,4 @@ async function refreshEndpointInventory({ serverUrl, agentId, agentKey }) {
   }
 }
 
-module.exports = { refreshEndpointInventory };
+module.exports = { refreshEndpointInventory, __test: { HARDWARE_SCRIPT, SOFTWARE_SCRIPT } };
