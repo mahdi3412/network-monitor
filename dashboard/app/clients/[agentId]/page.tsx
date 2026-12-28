@@ -87,7 +87,7 @@ export default function ClientDetailPage() {
 
   const searchText = (value: unknown) => String(value ?? "").normalize("NFKC").toLocaleLowerCase();
   const matchesQuery = (values: unknown[], query: string) => {
-    const terms = searchText(query).trim().split(/\\s+/).filter(Boolean);
+    const terms = searchText(query).trim().split(/\s+/).filter(Boolean);
     if (!terms.length) return true;
     const haystack = values.map(searchText).join(" ");
     return terms.every((term) => haystack.includes(term));
