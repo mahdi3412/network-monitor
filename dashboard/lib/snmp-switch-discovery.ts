@@ -185,7 +185,7 @@ function vendorFromDescription(value: string): string {
   return "";
 }
 let nextRequestId = 1000;
-async function request(ip: string, community: string, oid: string, timeoutMs: number): Promise<SnmpVarBind[]> {
+async function request(ip: string, community: string, oid: string, timeoutMs: number, port = 161): Promise<SnmpVarBind[]> {
   const requestId = ++nextRequestId;
   const packet = makeRequest(community, oid, requestId);
   return new Promise((resolve) => {
@@ -206,14 +206,14 @@ async function request(ip: string, community: string, oid: string, timeoutMs: nu
       if (!response || response.requestId !== requestId || response.errorStatus !== 0) return finish([]);
       finish(response.bindings);
     });
-    socket.send(packet, 161, ip, (error) => { if (error) finish([]); });
+    socket.send(packet, port, ip, (error) => { if (error) finish([]); });
   });
 }
-async function walk(ip: string, community: string, root: string, maxRows = 256): Promise<SnmpVarBind[]> {
+async function walk(ip: string, community: string, root: string, maxRows = 256, port = 161, timeoutMs = 1300): Promise<SnmpVarBind[]> {
   const result: SnmpVarBind[] = [];
   let cursor = root;
   for (let page = 0; page < Math.ceil(maxRows / 20) + 1 && result.length < maxRows; page++) {
-    const bindings = await request(ip, community, cursor, 1300);
+    const bindings = await request(ip, community, cursor, timeoutMs, port);
     if (!bindings.length) break;
     let advanced = false;
     for (const binding of bindings) {
@@ -227,8 +227,8 @@ async function walk(ip: string, community: string, root: string, maxRows = 256):
   }
   return result;
 }
-async function scalar(ip: string, community: string, root: string): Promise<string> {
-  const values = await request(ip, community, root + ".0", 1300);
+async function scalar(ip: string, community: string, root: string, port = 161, timeoutMs = 1300): Promise<string> {
+  const values = await request(ip, community, root + ".0", timeoutMs, port);
   return values.find((item) => item.oid === root + ".0")?.value || "";
 }
 function mapNeighborRows(
@@ -324,20 +324,23 @@ export function parseSwitchTables(input: {
   };
 }
 
-export async function discoverSnmpSwitch(ip: string, community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim()): Promise<SnmpSwitchDiscovery | null> {
+export async function discoverSnmpSwitch(ip: string, community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim(), options: { port?: number; timeoutMs?: number } = {}): Promise<SnmpSwitchDiscovery | null> {
   if (!community || community.length > 128) return null;
+  const port = Number(options.port || 161);
+  const timeoutMs = Math.max(50, Math.min(5000, Number(options.timeoutMs || 1300)));
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   const [sysName, sysDescr, sysObjectId] = await Promise.all([
-    scalar(ip, community, OID.sysName), scalar(ip, community, OID.sysDescr), scalar(ip, community, OID.sysObjectId)
+    scalar(ip, community, OID.sysName, port, timeoutMs), scalar(ip, community, OID.sysDescr, port, timeoutMs), scalar(ip, community, OID.sysObjectId, port, timeoutMs)
   ]);
   if (!sysName && !sysDescr && !sysObjectId) return null;
   const [ifNames, ifDescrs, bridgePorts, bridgeFdb, vlanFdb, vlanFdbIds, vlanNames, lldpLocalPortDescriptions, lldpChassis, lldpNames, lldpPorts, lldpDescriptions, cdpNames, cdpPorts, cdpPlatforms] = await Promise.all([
-    walk(ip, community, OID.ifName, 256), walk(ip, community, OID.ifDescr, 256),
-    walk(ip, community, OID.bridgePortIfIndex, 256), walk(ip, community, OID.bridgeFdbPort, 512),
-    walk(ip, community, OID.vlanFdbPort, 512), walk(ip, community, OID.vlanFdbId, 128), walk(ip, community, OID.vlanStaticName, 128),
-    walk(ip, community, OID.lldpLocalPortDescription, 128), walk(ip, community, OID.lldpChassis, 128), walk(ip, community, OID.lldpSystemName, 128),
-    walk(ip, community, OID.lldpPort, 128), walk(ip, community, OID.lldpPortDescription, 128),
-    walk(ip, community, OID.cdpDeviceId, 128), walk(ip, community, OID.cdpDevicePort, 128),
-    walk(ip, community, OID.cdpPlatform, 128)
+    walk(ip, community, OID.ifName, 256, port, timeoutMs), walk(ip, community, OID.ifDescr, 256, port, timeoutMs),
+    walk(ip, community, OID.bridgePortIfIndex, 256, port, timeoutMs), walk(ip, community, OID.bridgeFdbPort, 512, port, timeoutMs),
+    walk(ip, community, OID.vlanFdbPort, 512, port, timeoutMs), walk(ip, community, OID.vlanFdbId, 128, port, timeoutMs), walk(ip, community, OID.vlanStaticName, 128, port, timeoutMs),
+    walk(ip, community, OID.lldpLocalPortDescription, 128, port, timeoutMs), walk(ip, community, OID.lldpChassis, 128, port, timeoutMs), walk(ip, community, OID.lldpSystemName, 128, port, timeoutMs),
+    walk(ip, community, OID.lldpPort, 128, port, timeoutMs), walk(ip, community, OID.lldpPortDescription, 128, port, timeoutMs),
+    walk(ip, community, OID.cdpDeviceId, 128, port, timeoutMs), walk(ip, community, OID.cdpDevicePort, 128, port, timeoutMs),
+    walk(ip, community, OID.cdpPlatform, 128, port, timeoutMs)
   ]);
   return parseSwitchTables({
     ip, sysName, sysDescr, sysObjectId, ifNames, ifDescrs, bridgePorts, bridgeFdb,
