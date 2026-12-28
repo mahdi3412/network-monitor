@@ -641,10 +641,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       });
       discoveredHosts += result.found;
       await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", [result.partial ? "partial" : "success", runId, range.subnet]);
-      if (!result.partial) {
-        state.progress.completedRanges += 1;
-        await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString());
-      }
+      if (!result.partial) state.progress.completedRanges += 1;
       if (result.partial) partial = true;
     }
 
@@ -770,6 +767,18 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           [runId, identityKey, SERVER_ID, lease.ip, mac, hostname, deviceType, services, old?.subnet || range.subnet, confidence, JSON.stringify(evidence)]);
         discoveredHosts += 1;
         state.progress.discoveredHosts = discoveredHosts;
+      }
+    }
+
+    // Evaluate missing devices only after DHCP/mDNS/SSDP evidence has been merged.
+    // A partial range or cancelled run must never create offline conclusions.
+    if (!expired()) {
+      const completedRanges = await all<{ subnet: string }>(
+        "SELECT subnet FROM network_scan_run_ranges WHERE run_id=? AND status='success'", [runId]
+      );
+      const activeDhcpIps = new Set(dhcpByIp.keys());
+      for (const range of completedRanges) {
+        await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString(), activeDhcpIps);
       }
     }
 
