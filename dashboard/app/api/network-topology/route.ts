@@ -15,6 +15,10 @@ type HostRow = {
   evidence_json: string | null; identity_diagnostics: string | null; services: string | null; method: string | null;
   last_seen: string; reachable: number; missed_scans?: number;
 };
+type SwitchRow = { switch_ip: string; sys_name: string; sys_descr: string; sys_object_id: string; vendor: string; last_seen: string; evidence_json: string };
+type SwitchPortRow = { switch_ip: string; mac: string; bridge_port: number; if_index: number | null; port_name: string; vlan_id: number; observed_at: string };
+type VlanRow = { switch_ip: string; vlan_id: number; name: string; observed_at: string };
+type SwitchNeighborRow = { switch_ip: string; local_port: string; protocol: string; remote_chassis_id: string; remote_system_name: string; remote_port_id: string; remote_port_description: string; observed_at: string };
 type TopologyNode = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
@@ -46,7 +50,7 @@ function deviceLabel(type: string, hostname: string | null, ip: string) {
 
 export async function GET() {
   await initDb();
-  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors] = await Promise.all([
+  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors, switches, switchPorts, vlans, switchNeighbors] = await Promise.all([
     all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,identity_diagnostics,services,method,last_seen,reachable,missed_scans
       FROM network_hosts ORDER BY last_seen DESC`),
     all<any>("SELECT agent_id,ip,mac,hostname,os,os_version,last_seen FROM clients ORDER BY last_seen DESC"),
@@ -54,7 +58,11 @@ export async function GET() {
     detectServerRanges(),
     detectDefaultGatewayIps(),
     getEffectiveScanConfig(),
-    getLldpNeighbors()
+    getLldpNeighbors(),
+    all<SwitchRow>("SELECT switch_ip,sys_name,sys_descr,sys_object_id,vendor,last_seen,evidence_json FROM network_switches ORDER BY last_seen DESC"),
+    all<SwitchPortRow>("SELECT switch_ip,mac,bridge_port,if_index,port_name,vlan_id,observed_at FROM network_switch_ports ORDER BY switch_ip,vlan_id,port_name"),
+    all<VlanRow>("SELECT switch_ip,vlan_id,name,observed_at FROM network_vlans ORDER BY switch_ip,vlan_id"),
+    all<SwitchNeighborRow>("SELECT switch_ip,local_port,protocol,remote_chassis_id,remote_system_name,remote_port_id,remote_port_description,observed_at FROM network_switch_neighbors ORDER BY switch_ip,local_port")
   ]);
 
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
@@ -162,6 +170,124 @@ export async function GET() {
     }
   }
 
+  // SNMP switch tables provide learned forwarding paths and VLAN membership.
+  const nodeByIp = new Map<string, string>();
+  const nodeByMac = new Map<string, string>();
+  const nodeByName = new Map<string, string>();
+  for (const node of nodes) {
+    if (node.kind === "server" || node.kind === "subnet") continue;
+    for (const ip of [node.ip, ...(node.ips || [])]) if (ip) nodeByIp.set(ip, node.id);
+    const mac = stableMacIdentity(node.mac || "");
+    if (mac) nodeByMac.set(mac, node.id);
+    if (node.label) nodeByName.set(node.label.trim().toLowerCase(), node.id);
+  }
+  const switchNodeByIp = new Map<string, string>();
+  for (const item of switches) {
+    let nodeId = nodeByIp.get(item.switch_ip);
+    if (!nodeId) {
+      nodeId = "snmp-switch:" + item.switch_ip;
+      nodes.push({
+        id: nodeId, kind: "switch", label: item.sys_name || item.switch_ip, ip: item.switch_ip,
+        vendor: item.vendor || undefined, confidence: 0.94, status: "recent",
+        lastSeen: item.last_seen, evidence: ["snmp-system-description", "snmp-bridge-mib"],
+        diagnostics: parseJson(item.evidence_json, {}).diagnostics || {}
+      });
+      nodeByIp.set(item.switch_ip, nodeId);
+    } else {
+      const current = nodes.find((node) => node.id === nodeId);
+      if (current && current.kind !== "router") current.kind = "switch";
+    }
+    switchNodeByIp.set(item.switch_ip, nodeId);
+    if (item.sys_name) nodeByName.set(item.sys_name.trim().toLowerCase(), nodeId);
+  }
+
+  const vlanNodeBySwitchAndId = new Map<string, string>();
+  for (const vlan of vlans) {
+    const switchNode = switchNodeByIp.get(vlan.switch_ip);
+    if (!switchNode) continue;
+    const vlanId = Number(vlan.vlan_id);
+    const id = "vlan:" + vlan.switch_ip + ":" + vlanId;
+    vlanNodeBySwitchAndId.set(vlan.switch_ip + ":" + vlanId, id);
+    nodes.push({
+      id, kind: "vlan", label: vlan.name ? "VLAN " + vlanId + " · " + vlan.name : "VLAN " + vlanId,
+      confidence: 0.98, lastSeen: vlan.observed_at,
+      evidence: ["snmp-q-bridge-vlan-table", "switch:" + vlan.switch_ip]
+    });
+    edges.push({
+      id: "switch-vlan:" + vlan.switch_ip + ":" + vlanId, source: switchNode, target: id,
+      relation: "vlan-present-on-switch", confidence: 0.98,
+      evidence: ["SNMP Q-BRIDGE-MIB", "VLAN ID " + vlanId], physical: false
+    });
+  }
+
+  for (const port of switchPorts) {
+    const switchNode = switchNodeByIp.get(port.switch_ip);
+    if (!switchNode) continue;
+    const stableMac = stableMacIdentity(port.mac || "");
+    if (!stableMac) continue;
+    let endpointNode = nodeByMac.get(stableMac);
+    if (!endpointNode) {
+      endpointNode = "fdb-device:" + stableMac;
+      nodes.push({
+        id: endpointNode, kind: "unknown", label: "MAC " + port.mac, mac: port.mac,
+        confidence: 0.38, evidence: ["snmp-bridge-forwarding-database", "endpoint-not-yet-correlated"],
+        diagnostics: { macLearning: "success", ipIdentity: "not-yet-correlated" }
+      });
+      nodeByMac.set(stableMac, endpointNode);
+    }
+    const portLabel = port.port_name || "Bridge port " + port.bridge_port;
+    const evidence = ["SNMP FDB", "port:" + portLabel, "bridge-port:" + port.bridge_port];
+    if (port.if_index !== null) evidence.push("ifIndex:" + port.if_index);
+    if (port.vlan_id > 0) evidence.push("vlan:" + port.vlan_id);
+    edges.push({
+      id: "switch-fdb:" + port.switch_ip + ":" + port.vlan_id + ":" + stableMac,
+      source: switchNode, target: endpointNode, relation: "mac-learned-on-port",
+      confidence: 0.94, evidence, physical: false
+    });
+    const vlanNode = port.vlan_id > 0 ? vlanNodeBySwitchAndId.get(port.switch_ip + ":" + port.vlan_id) : "";
+    if (vlanNode) edges.push({
+      id: "mac-vlan:" + port.switch_ip + ":" + port.vlan_id + ":" + stableMac,
+      source: endpointNode, target: vlanNode, relation: "vlan-learned-membership",
+      confidence: 0.9, evidence: ["SNMP Q-BRIDGE FDB", "mac:" + port.mac, "port:" + portLabel], physical: false
+    });
+  }
+
+  const neighborNodeByIdentity = new Map<string, string>();
+  for (const neighbor of switchNeighbors) {
+    const source = switchNodeByIp.get(neighbor.switch_ip);
+    if (!source) continue;
+    const chassisMac = stableMacIdentity(neighbor.remote_chassis_id);
+    const normalizedName = neighbor.remote_system_name.trim().toLowerCase();
+    let target = (chassisMac && nodeByMac.get(chassisMac)) || (normalizedName && nodeByName.get(normalizedName)) || "";
+    const identity = chassisMac || normalizedName || [neighbor.switch_ip, neighbor.protocol, neighbor.local_port, neighbor.remote_port_id].join(":");
+    if (!target) target = neighborNodeByIdentity.get(identity) || "";
+    if (!target) {
+      target = "snmp-neighbor:" + identity;
+      const name = neighbor.remote_system_name || neighbor.remote_chassis_id || neighbor.remote_port_id || "Neighbor on " + neighbor.switch_ip;
+      const kind = /switch|catalyst|nexus|procurve|aruba/i.test(name) ? "switch" : /router|gateway/i.test(name) ? "router" : /access[- ]?point|(^|[-_.])ap([-_.]|$)/i.test(name) ? "access_point" : "unknown";
+      nodes.push({
+        id: target, kind, label: name, confidence: 0.88,
+        evidence: [neighbor.protocol.toLowerCase() + "-remote-neighbor", "local-switch:" + neighbor.switch_ip],
+        diagnostics: { [neighbor.protocol.toLowerCase()]: "success" }
+      });
+      neighborNodeByIdentity.set(identity, target);
+      if (normalizedName) nodeByName.set(normalizedName, target);
+      if (chassisMac) nodeByMac.set(chassisMac, target);
+    }
+    const protocol = neighbor.protocol.toUpperCase() === "CDP" ? "cdp" : "lldp";
+    edges.push({
+      id: "snmp-adjacency:" + neighbor.switch_ip + ":" + protocol + ":" + neighbor.local_port + ":" + target,
+      source, target, relation: protocol + "-adjacency", confidence: 0.98,
+      evidence: [
+        neighbor.protocol + "-neighbor-advertisement",
+        "local-port:" + neighbor.local_port,
+        "remote-port:" + neighbor.remote_port_id,
+        "remote-port-description:" + neighbor.remote_port_description,
+        "chassis:" + neighbor.remote_chassis_id
+      ].filter((value) => !value.endsWith(":")), physical: true
+    });
+  }
+
   // LLDP supplies a direct-neighbor fact for the Dashboard host; unlike subnet membership this is a real adjacency observation.
   for (const neighbor of lldpNeighbors) {
     const stable = neighbor.chassisId || neighbor.systemName || neighbor.portId;
@@ -206,15 +332,21 @@ export async function GET() {
     generatedAt: new Date().toISOString(),
     nodes, edges,
     summary: {
-      devices: nodes.filter((node) => node.kind !== "server" && node.kind !== "subnet").length,
+      devices: nodes.filter((node) => !["server", "subnet", "vlan"].includes(node.kind)).length,
       subnets: nodes.filter((node) => node.kind === "subnet").length,
       gateways: nodes.filter((node) => node.kind === "router").length,
-      agentManaged: nodes.filter((node) => node.agentManaged).length
+      agentManaged: nodes.filter((node) => node.agentManaged).length,
+      switches: switches.length,
+      vlans: vlans.length,
+      learnedMacs: switchPorts.length,
+      switchLinks: switchNeighbors.length
     },
     limitations: [
       "اتصال هر دستگاه به Subnet فقط عضویت منطقی در شبکه را نشان می‌دهد، نه اتصال فیزیکی به یک سوئیچ مشخص.",
       "همسایه مستقیم LLDP/CDP در صورت گزارش lldpd ثبت می‌شود؛ اتصال فیزیکی بقیه دستگاه‌ها فقط پس از داده معتبر LLDP/CDP یا جدول MAC سوئیچ از SNMP قابل نمایش است.",
-      "اطلاعات VLAN و جدول MAC سوئیچ هنوز از SNMP جمع‌آوری نمی‌شود؛ عضویت Subnet به‌عنوان VLAN یا اتصال فیزیکی تفسیر نمی‌شود.",
+      "جدول MAC و VLAN فقط از سوئیچ‌هایی نمایش داده می‌شود که SNMPv2c خواندنی برای آن‌ها پاسخ داده و جدول معتبر ارائه کرده باشد.",
+      "رکورد FDB نشان می‌دهد MAC از کدام پورت سوئیچ یاد گرفته شده است؛ این الزاماً اتصال مستقیم کابل به همان دستگاه نیست و به‌صورت مسیر یادگیری، نه اتصال فیزیکی قطعی، نمایش داده می‌شود.",
+      "همسایگی LLDP/CDP سوئیچ به‌عنوان اتصال مستقیم فقط بر اساس اعلان خود پروتکل ثبت می‌شود؛ دستگاه‌های ناشناس تا زمان تطبیق هویت با MAC یا نام جداگانه باقی می‌مانند.",
       "درجه اطمینان نوع دستگاه از شواهد موجود محاسبه شده و ممکن است با داده‌های بیشتر تغییر کند."
     ]
   }, { headers: { "Cache-Control": "no-store" } });
