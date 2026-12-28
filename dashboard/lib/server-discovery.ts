@@ -532,10 +532,14 @@ async function scanRange(
 
     const now = new Date().toISOString();
     for (const host of hosts) {
-      const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null; identity_diagnostics: string | null }>(
-        "SELECT last_seen,mac,device_type,services,identity_diagnostics FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
+      const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null; identity_diagnostics: string | null; evidence_json: string | null }>(
+        "SELECT last_seen,mac,device_type,services,identity_diagnostics,evidence_json FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
         [SERVER_ID, host.ip]
       );
+      const previousEvidence = (() => { try { return JSON.parse(previous[0]?.evidence_json || "{}"); } catch { return {}; } })();
+      const serviceDetails = host.diagnostics.tcpServices !== undefined
+        ? host.serviceDetails
+        : Array.isArray(previousEvidence.serviceDetails) ? previousEvidence.serviceDetails : [];
       const previousMac = stableMacIdentity(previous[0]?.mac || "");
       const currentMac = stableMacIdentity(host.mac || "");
       const previousIpForMac = currentMac.length === 12
@@ -579,16 +583,16 @@ async function scanRange(
       await run(UPSERT_HOST, [
         SERVER_ID, host.ip, host.hostname, host.username, host.mac, "server", subnet, host.method,
         JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, (host.latencyMs !== null || host.method.includes("tcp-connect") || host.services.length > 0) ? 1 : 0, now, now, now,
-        host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails }),
+        host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails }),
         currentMac ? "mac:" + currentMac : "ip:" + host.ip
       ]);
       const identityKey = currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip;
       await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        [runId, identityKey, SERVER_ID, host.ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails })]);
+        [runId, identityKey, SERVER_ID, host.ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails })]);
       found += 1;
     }
     onProgress(probedCount, hosts.length);
-    if (expired()) return { found, partial: true, errors };
+    if (expired()) return { found, partial: true, errors, failedIps };
   }
   return { found, partial: false, errors, failedIps };
 }
@@ -948,9 +952,13 @@ export async function scanServerHost(ip: string) {
     const now = new Date().toISOString();
     const stableMac = stableMacIdentity(host.mac);
     const identityKey = stableMac ? "mac:" + stableMac : "ip:" + ip;
-    const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null; identity_diagnostics: string | null }>(
-      "SELECT last_seen,mac,device_type,services,identity_diagnostics FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]
+    const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null; identity_diagnostics: string | null; evidence_json: string | null }>(
+      "SELECT last_seen,mac,device_type,services,identity_diagnostics,evidence_json FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]
     );
+    const previousEvidence = (() => { try { return JSON.parse(previous[0]?.evidence_json || "{}"); } catch { return {}; } })();
+    const serviceDetails = host.diagnostics.tcpServices !== undefined
+      ? host.serviceDetails
+      : Array.isArray(previousEvidence.serviceDetails) ? previousEvidence.serviceDetails : [];
     const existing = await all<{ subnet: string | null }>("SELECT subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
     subnet = subnet || existing[0]?.subnet || "";
     if (!previous.length) {
@@ -978,7 +986,7 @@ export async function scanServerHost(ip: string) {
       SERVER_ID, ip, host.hostname, host.username, host.mac, "server-rescan", subnet, host.method,
       JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, (host.latencyMs !== null || host.method.includes("tcp-connect") || host.services.length > 0 || Boolean(ipv6Neighbor && ["REACHABLE", "DELAY", "PROBE"].includes(ipv6Neighbor.state.toUpperCase()))) ? 1 : 0, now,
       previous[0]?.last_seen || now, now, host.vendor, host.confidence,
-      JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails }), identityKey
+      JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails }), identityKey
     ]);
     await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       [runId, identityKey, SERVER_ID, ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails })]);
