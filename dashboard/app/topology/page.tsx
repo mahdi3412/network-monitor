@@ -10,7 +10,7 @@ type Node = {
 type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean };
 type Topology = {
   generatedAt: string; nodes: Node[]; edges: Edge[];
-  summary: { devices: number; subnets: number; gateways: number; agentManaged: number; switches: number; vlans: number; learnedMacs: number; switchLinks: number };
+  summary: { devices: number; subnets: number; gateways: number; agentManaged: number; switches: number; vlans: number; learnedMacs: number; switchLinks: number; snmpEnabled: boolean; snmpResponders: number; snmpNoResponse: number };
   limitations: string[];
 };
 type Positioned = Node & { x: number; y: number };
@@ -138,6 +138,9 @@ export default function TopologyPage() {
         <div className="card"><span className="muted">VLANهای کشف‌شده</span><strong>{(data?.summary.vlans || 0).toLocaleString("fa-IR")}</strong></div>
         <div className="card"><span className="muted">MACهای یادگرفته‌شده</span><strong>{(data?.summary.learnedMacs || 0).toLocaleString("fa-IR")}</strong></div>
         <div className="card"><span className="muted">همسایگی LLDP/CDP</span><strong>{(data?.summary.switchLinks || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">وضعیت SNMP</span><strong>{data?.summary.snmpEnabled ? "فعال" : "تنظیم نشده"}</strong></div>
+        <div className="card"><span className="muted">پاسخ‌گوی SNMP</span><strong>{(data?.summary.snmpResponders || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">بدون پاسخ SNMP</span><strong>{(data?.summary.snmpNoResponse || 0).toLocaleString("fa-IR")}</strong></div>
       </div>
 
       <div className="topology-toolbar">
