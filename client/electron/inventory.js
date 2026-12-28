@@ -16,7 +16,7 @@ function logInventory(message) {
       ? path.join(process.env.ProgramData, "NetworkMonitor")
       : path.join(process.env.TEMP || ".", "NetworkMonitor");
     fs.mkdirSync(base, { recursive: true });
-    fs.appendFileSync(path.join(base, "inventory.log"), new Date().toISOString() + " " + String(message).slice(0, 1000) + "\\n", "utf8");
+    fs.appendFileSync(path.join(base, "inventory.log"), new Date().toISOString() + " " + String(message).slice(0, 1000) + "\n", "utf8");
   } catch {}
 }
 
