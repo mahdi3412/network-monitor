@@ -282,7 +282,9 @@ export function parseSwitchTables(input: {
     const key = [vlanId || 0, mac].join(":");
     ports.set(key, { mac, bridgePort, ifIndex, portName, vlanId });
   };
-  for (const item of input.bridgeFdb) addFdb(item, OID.bridgeFdbPort, false);
+  // Prefer Q-BRIDGE entries when available: they preserve VLAN context and
+  // avoid duplicating the same MAC once with and once without a VLAN ID.
+  if (!input.vlanFdb.length) for (const item of input.bridgeFdb) addFdb(item, OID.bridgeFdbPort, false);
   for (const item of input.vlanFdb) addFdb(item, OID.vlanFdbPort, true);
   const vlanIds = new Set<number>([
     ...input.vlanNames.map((item) => Number(suffix(item.oid, OID.vlanStaticName)[0])),
