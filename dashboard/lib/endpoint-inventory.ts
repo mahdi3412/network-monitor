@@ -68,3 +68,7 @@ export function normalizeSoftware(items: unknown[], collectedAt: string) {
     }];
   });
 }
+
+export function hasUsableInventory(items: unknown[]) {
+  return Array.isArray(items) && items.length > 0;
+}
