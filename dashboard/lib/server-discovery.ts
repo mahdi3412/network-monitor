@@ -7,7 +7,7 @@ import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./net
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
-import { mergeProbeResultsWithArp } from "./discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
@@ -55,8 +55,16 @@ const tcpPorts = [
   { port: 80, name: "HTTP" },
   { port: 443, name: "HTTPS" },
   { port: 22, name: "SSH" },
-  { port: 9100, name: "Printer" }
+  { port: 9100, name: "Printer" },
+  { port: 631, name: "IPP" },
+  { port: 515, name: "LPD" },
+  { port: 554, name: "RTSP" },
+  { port: 5060, name: "SIP" },
+  { port: 5000, name: "NAS" },
+  { port: 5001, name: "NAS" }
 ];
+
+const tcpDiscoveryPorts = [22, 80, 443, 445];
 
 /* ---------- پروب‌ها ---------- */
 
@@ -153,82 +161,19 @@ async function probePort(ip: string, port: number) {
 }
 
 // فقط در پروفایل full؛ پورت‌ها چهارتا‌چهارتا بررسی می‌شوند، نه همه با هم
-async function tcpProbe(ip: string) {
-  const open = await mapInBatches(tcpPorts, 4, 0, async ({ port, name }) => ({ name, open: await probePort(ip, port) }));
-  const services = open.filter((item) => item.open).map((item) => item.name);
-  const windows = ["SMB", "NETBIOS", "RPC", "RDP", "WINRM", "WINRMS"].some((name) => services.includes(name));
-  return {
-    services,
-    deviceType: services.includes("Printer") ? "printer" : windows ? "windows" : services.includes("SSH") ? "linux-or-network" : "unknown"
-  };
+async function tcpProbe(ip: string, ports = tcpPorts) {
+  const open = await mapInBatches(ports, 4, 0, async ({ port, name }) => ({ name, open: await probePort(ip, port) }));
+  return open.filter((item) => item.open).map((item) => item.name);
 }
 
-// SNMP (UDP 161) — فقط در پروفایل full و فقط اگر NETWORK_SNMP_COMMUNITY تنظیم شده باشد
-async function getSnmpIdentity(ip: string) {
-  const community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim();
-  if (!community) return { hostname: "", status: "disabled" };
-
-  const dgram = await import("node:dgram");
-  const crypto = await import("node:crypto");
-  const length = (n: number) => (n < 128 ? Buffer.from([n]) : Buffer.from([0x81, n]));
-  const tlv = (tag: number, value: Buffer) => Buffer.concat([Buffer.from([tag]), length(value.length), value]);
-  const oid = (s: string) => {
-    const p = s.split(".").filter(Boolean).map(Number);
-    const out = [40 * p[0] + p[1]];
-    for (const part of p.slice(2)) {
-      const bytes = [part & 0x7f];
-      let n = part >>> 7;
-      while (n) {
-        bytes.unshift((n & 0x7f) | 0x80);
-        n >>>= 7;
-      }
-      out.push(...bytes);
-    }
-    return tlv(0x06, Buffer.from(out));
-  };
-  const requestId = crypto.randomInt(1, 0x7fffffff);
-  const varbind = tlv(0x30, Buffer.concat([oid("1.3.6.1.2.1.1.5.0"), tlv(0x05, Buffer.alloc(0))]));
-  const pdu = tlv(0xa0, Buffer.concat([
-    tlv(0x02, Buffer.from([requestId & 0xff])),
-    tlv(0x02, Buffer.from([0])),
-    tlv(0x02, Buffer.from([0])),
-    tlv(0x30, varbind)
-  ]));
-  const packet = tlv(0x30, Buffer.concat([tlv(0x02, Buffer.from([1])), tlv(0x04, Buffer.from(community)), pdu]));
-
-  return await new Promise<{ hostname: string; status: string }>((resolve) => {
-    const socket = dgram.createSocket("udp4");
-    let done = false;
-    const finish = (value: { hostname: string; status: string }) => {
-      if (done) return;
-      done = true;
-      try {
-        socket.close();
-      } catch {}
-      resolve(value);
-    };
-    const timer = setTimeout(() => finish({ hostname: "", status: "timeout" }), 1600);
-    socket.once("error", () => {
-      clearTimeout(timer);
-      finish({ hostname: "", status: "error" });
-    });
-    socket.once("message", (message) => {
-      clearTimeout(timer);
-      const printable = message.toString("latin1").replace(/[^\x20-\x7e]+/g, " ").replace(/\s+/g, " ").trim();
-      finish({ hostname: printable.match(/[A-Za-z0-9][A-Za-z0-9._-]{1,253}/)?.[0] || "", status: "success" });
-    });
-    socket.send(packet, 161, ip, (error) => {
-      if (error) {
-        clearTimeout(timer);
-        finish({ hostname: "", status: "error" });
-      }
-    });
-  });
+async function tcpConnectDiscovery(ip: string) {
+  const open = await mapInBatches(tcpDiscoveryPorts, 2, 0, async (port) => ({ port, open: await probePort(ip, port) }));
+  return open.some((item) => item.open);
 }
 
 /* ---------- شناسایی یک میزبان زنده ---------- */
 
-type DirectoryByIp = Map<string, { hostname: string; dnsHostName: string }>;
+type DirectoryByIp = Map<string, { hostname: string; dnsHostName: string; operatingSystem: string; description: string }>;
 
 type Found = {
   ip: string;
@@ -240,6 +185,9 @@ type Found = {
   deviceType: string;
   method: string;
   diagnostics: Record<string, string>;
+  vendor: string;
+  confidence: number;
+  evidence: string[];
 };
 
 async function describeHost(
@@ -248,7 +196,8 @@ async function describeHost(
   cfg: ScanConfig,
   arp: Map<string, string>,
   directoryByIp: DirectoryByIp,
-  gatewayIps: Set<string>
+  gatewayIps: Set<string>,
+  tcpDiscovered = false
 ): Promise<Found> {
   let hostname = await reverseLookup(ip);
   let username = "";
@@ -256,7 +205,7 @@ async function describeHost(
   let services: string[] = [];
   let deviceType = "unknown";
   let method = latencyMs === null ? "arp" : "icmp";
-  const diagnostics: Record<string, string> = { reverseDns: hostname ? "success" : "none", arp: mac ? "success" : "none" };
+  const diagnostics: Record<string, string> = { reverseDns: hostname ? "success" : "none", arp: mac ? "success" : "none", icmp: latencyMs === null ? "no-response" : "success", tcpConnect: tcpDiscovered ? "success" : cfg.profile === "full" ? "no-response" : "skipped" };
 
   // NetBIOS فقط وقتی DNS نام را نداشت و فقط در پروفایل‌هایی که به میزبان بسته می‌فرستند
   if (cfg.profile !== "passive" && !hostname) {
@@ -272,9 +221,8 @@ async function describeHost(
   }
 
   if (cfg.profile === "full") {
-    const probe = await tcpProbe(ip);
-    services = probe.services;
-    deviceType = probe.deviceType;
+    services = await tcpProbe(ip);
+    diagnostics.tcpServices = services.length ? "success" : "none";
     if (!hostname) {
       const snmp = await getSnmpIdentity(ip);
       hostname = snmp.hostname;
@@ -293,8 +241,18 @@ async function describeHost(
     diagnostics.directoryIp = directory ? "success" : "none";
   }
 
-  if (gatewayIps.has(ip)) deviceType = "gateway";
-  return { ip, latencyMs, hostname, username, mac, services, deviceType, method, diagnostics };
+  const directory = directoryByIp.get(ip);
+  const vendor = lookupMacVendor(mac);
+  const classification = classifyDevice({
+    method, hostname, mac, vendor, services, gateway: gatewayIps.has(ip),
+    directoryOperatingSystem: directory?.operatingSystem,
+    directoryDescription: directory?.description,
+    snmp: diagnostics.snmp === "success"
+  });
+  deviceType = classification.deviceType;
+  diagnostics.deviceClassification = classification.confidence >= 0.75 ? "high-confidence" : classification.confidence >= 0.5 ? "medium-confidence" : "low-confidence";
+  return { ip, latencyMs, hostname, username, mac, services, deviceType, method, diagnostics,
+    vendor: classification.vendor, confidence: classification.confidence, evidence: classification.evidence };
 }
 
 /* ---------- برنامه اسکن ---------- */
@@ -328,19 +286,19 @@ async function persistRunResult(runId: number, status: "success" | "partial" | "
 }
 
 const UPSERT_HOST =
-  "INSERT INTO network_hosts(agent_id,ip,hostname,username,mac,adapter,subnet,method,identity_diagnostics,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE network_hosts.username END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,subnet=excluded.subnet,method=excluded.method,identity_diagnostics=excluded.identity_diagnostics,device_type=CASE WHEN excluded.device_type<>'unknown' THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=1,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen,missed_scans=0";
+  "INSERT INTO network_hosts(agent_id,ip,hostname,username,mac,adapter,subnet,method,identity_diagnostics,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen,device_vendor,detection_confidence,evidence_json,identity_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE network_hosts.username END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,subnet=excluded.subnet,method=excluded.method,identity_diagnostics=excluded.identity_diagnostics,device_type=CASE WHEN excluded.detection_confidence>=network_hosts.detection_confidence THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=1,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen,missed_scans=0,device_vendor=COALESCE(NULLIF(excluded.device_vendor,''),network_hosts.device_vendor),detection_confidence=MAX(network_hosts.detection_confidence,excluded.detection_confidence),evidence_json=excluded.evidence_json,identity_key=excluded.identity_key";
 
 async function loadDirectoryByIp(): Promise<DirectoryByIp> {
   // همگام‌سازی AD برای هر کامپیوتر IP ثبت می‌کند؛ از آن به‌عنوان آخرین منبع نام استفاده می‌شود
   const result: DirectoryByIp = new Map();
   try {
-    const rows = await all<any>("SELECT name,dns_host_name,ipv4_address FROM directory_computers WHERE trim(ipv4_address)<>''");
+    const rows = await all<any>("SELECT name,dns_host_name,ipv4_address,operating_system,description FROM directory_computers WHERE trim(ipv4_address)<>''");
     for (const row of rows) {
       const ip = String(row?.ipv4_address || "").trim();
       if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip) || result.has(ip)) continue;
       const hostname = String(row?.name || "").trim();
       const dnsHostName = String(row?.dns_host_name || "").trim();
-      if (hostname || dnsHostName) result.set(ip, { hostname, dnsHostName });
+      if (hostname || dnsHostName) result.set(ip, { hostname, dnsHostName, operatingSystem: String(row?.operating_system || ""), description: String(row?.description || "") });
     }
   } catch {}
   return result;
@@ -377,6 +335,18 @@ async function scanRange(
       // Ping can populate ARP even when ICMP is filtered; use that neighbour evidence too.
       arp = await getArpTable();
       alive = mergeProbeResultsWithArp(results, arp);
+      if (cfg.profile === "full" && !expired()) {
+        const alreadyFound = new Set(alive.map((item) => item.ip));
+        const candidates = chunk.filter((ip) => !alreadyFound.has(ip));
+        const tcpResults = await mapInBatches(
+          candidates,
+          Math.max(1, Math.floor(cfg.parallelPings / 2)),
+          cfg.batchDelayMs,
+          async (ip) => ({ ip, open: await tcpConnectDiscovery(ip) }),
+          expired
+        );
+        for (const result of tcpResults) if (result.open) alive.push({ ip: result.ip, latencyMs: null });
+      }
     }
     if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
 
@@ -384,16 +354,28 @@ async function scanRange(
       alive,
       Math.max(2, Math.floor(cfg.parallelPings / 2)),
       cfg.batchDelayMs,
-      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps),
+      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, item.latencyMs === null && !arp.has(item.ip)),
       expired
     );
 
     const now = new Date().toISOString();
     for (const host of hosts) {
-      const previous = await all<{ last_seen: string }>(
-        "SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
+      const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null }>(
+        "SELECT last_seen,mac,device_type,services FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
         [SERVER_ID, host.ip]
       );
+      const previousMac = String(previous[0]?.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+      const currentMac = String(host.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+      const previousServices = (() => { try { return JSON.parse(previous[0]?.services || "[]").sort().join(","); } catch { return ""; } })();
+      const currentServices = [...host.services].sort().join(",");
+      const changeEvents: Array<[string,string,string]> = [];
+      if (previous.length && previousMac && currentMac && previousMac !== currentMac) changeEvents.push(["device_mac_changed","warning","آدرس MAC دستگاه تغییر کرده است"]);
+      if (previous.length && previous[0].device_type && previous[0].device_type !== "unknown" && host.confidence >= 0.65 && previous[0].device_type !== host.deviceType) changeEvents.push(["device_type_changed","info","نوع دستگاه با شواهد جدید تغییر تشخیص داده شد"]);
+      if (previous.length && previousServices && currentServices && previousServices !== currentServices) changeEvents.push(["device_services_changed","info","سرویس‌های فعال دستگاه تغییر کرده‌اند"]);
+      for (const [eventType,severity,title] of changeEvents) {
+        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          [eventType,severity,title,[host.hostname || host.ip, "Subnet: " + subnet, previousMac && currentMac && previousMac !== currentMac ? "MAC: " + previousMac + " → " + currentMac : ""].filter(Boolean).join(" · "),SERVER_ID,host.ip,now]);
+      }
       const previousSeen = previous[0]?.last_seen ? new Date(previous[0].last_seen).getTime() : 0;
       const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 2 * 1000);
       if (!previous.length) {
@@ -409,7 +391,9 @@ async function scanRange(
       }
       await run(UPSERT_HOST, [
         SERVER_ID, host.ip, host.hostname, host.username, host.mac, "server", subnet, host.method,
-        JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now, now, now
+        JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now, now, now,
+        host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }),
+        currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip
       ]);
       found += 1;
     }
