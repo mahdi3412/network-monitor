@@ -46,7 +46,7 @@ const SOFTWARE_SCRIPT = [
   "  [pscustomobject]@{softwareKey=([string]$root+'|'+[string]$_.PSChildName);name=[string]$_.DisplayName;version=[string]$_.DisplayVersion;publisher=[string]$_.Publisher;installDate=$installDate;architecture=$arch;installLocation=[string]$_.InstallLocation;source=if($root -like '*HKEY_USERS*'){'per-user-registry'}else{'windows-uninstall-registry'}}",
   "}} | Sort-Object softwareKey -Unique | Select-Object -First 3000)",
   "ConvertTo-Json -InputObject @($apps) -Depth 4 -Compress"
-].join(\"\\n\");
+].join("\n");
 
 function runPowerShell(script, timeout) {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
