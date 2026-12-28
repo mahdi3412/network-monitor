@@ -228,6 +228,7 @@ async function describeHost(
       const snmp = await getSnmpIdentity(ip);
       hostname = snmp.hostname;
       diagnostics.snmp = snmp.status;
+      if (snmp.status === "success") services.push("SNMP");
       if (hostname) method += "+snmp";
     }
   }
@@ -327,6 +328,7 @@ async function scanRange(
     let alive: Array<{ ip: string; latencyMs: number | null }>;
     let probedCount = chunk.length;
     let arp = new Map<string, string>();
+    const tcpDiscoveredIps = new Set<string>();
     if (cfg.profile === "passive") {
       arp = await getArpTable();
       alive = chunk.filter((ip) => arp.has(ip)).map((ip) => ({ ip, latencyMs: null }));
@@ -346,7 +348,7 @@ async function scanRange(
           async (ip) => ({ ip, open: await tcpConnectDiscovery(ip) }),
           expired
         );
-        for (const result of tcpResults) if (result.open) alive.push({ ip: result.ip, latencyMs: null });
+        for (const result of tcpResults) if (result.open) { alive.push({ ip: result.ip, latencyMs: null }); tcpDiscoveredIps.add(result.ip); }
       }
     }
     if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
@@ -355,7 +357,7 @@ async function scanRange(
       alive,
       Math.max(2, Math.floor(cfg.parallelPings / 2)),
       cfg.batchDelayMs,
-      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, item.latencyMs === null && !arp.has(item.ip)),
+      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, tcpDiscoveredIps.has(item.ip)),
       expired
     );
 
