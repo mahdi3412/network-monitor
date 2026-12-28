@@ -90,7 +90,15 @@ test("SNMPv2c discovery reads switch FDB, VLAN and LLDP tables over UDP", async 
     const binding = readTlv(request, list.start);
     const requestedOid = decodeOid(request, readTlv(request, binding.start));
     const row = rows.get(requestedOid);
-    const value = row ? (row.tag === 0x06 ? encodeOid(row.value) : tlv(row.tag, row.tag === 0x02 ? Buffer.from([Number(row.value)]) : Buffer.from(row.value))) : null;
+    const encodeSnmpInteger = (input: number) => {
+      let value = input;
+      const bytes = [value & 0xff];
+      value >>= 8;
+      while (value > 0) { bytes.unshift(value & 0xff); value >>= 8; }
+      if (bytes[0] & 0x80) bytes.unshift(0);
+      return tlv(0x02, Buffer.from(bytes));
+    };
+    const value = row ? (row.tag === 0x06 ? encodeOid(row.value) : row.tag === 0x02 ? encodeSnmpInteger(Number(row.value)) : tlv(row.tag, Buffer.from(row.value))) : null;
     const responseBinding = row && value ? tlv(0x30, Buffer.concat([encodeOid(row.oid), value])) : null;
     const bindings = tlv(0x30, responseBinding || Buffer.alloc(0));
     const responsePdu = tlv(0xa2, Buffer.concat([requestIdTlv, integer(0), integer(0), bindings]));
