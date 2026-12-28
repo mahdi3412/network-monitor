@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp, parseServiceBanner } from "../lib/discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp, parseServiceBanner, preserveServiceVersionEvidence } from "../lib/discovery-utils";
 
 test("ARP fallback includes probed hosts that block ICMP without including unrelated cached neighbours", () => {
   const results = [
@@ -93,4 +93,12 @@ test("service banner parsing extracts SSH and HTTP product versions without assu
   const unknown = parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\r\n");
   assert.equal(unknown.product, "");
   assert.equal(unknown.version, "");
+});
+
+test("service version evidence survives non-Full scans and refreshes on Full scans", () => {
+  const previous = [parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_9.6p1")];
+  assert.deepEqual(preserveServiceVersionEvidence(previous, [], false), previous);
+  assert.deepEqual(preserveServiceVersionEvidence(previous, [], true), []);
+  const current = [parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\\r\\nServer: nginx/1.24.0")];
+  assert.deepEqual(preserveServiceVersionEvidence(previous, current, true), current);
 });
