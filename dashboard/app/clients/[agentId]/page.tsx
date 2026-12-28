@@ -142,6 +142,9 @@ export default function ClientDetailPage() {
         .inventory-group>summary span{opacity:.7;font-size:12px}
         .inventory-extra{min-width:220px;padding:8px;display:grid;gap:6px}
         .inventory-extra pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px;max-height:220px;overflow:auto;font-size:11px}
+        .inventory-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;padding:12px;border:1px solid var(--border,#d9deea);border-radius:10px}
+        .inventory-filters input,.inventory-filters select{min-width:170px;flex:1}
+        .inventory-filter-count{font-size:12px;opacity:.7;white-space:nowrap}
       `}</style>
       <div className="topbar">
         <div className="brand">
@@ -209,7 +212,14 @@ export default function ClientDetailPage() {
               <div><b>حافظه و ذخیره‌سازی</b><span>{(coreHardwareGroups.memory?.length || 0) + (coreHardwareGroups.disk?.length || 0) + (coreHardwareGroups.partition?.length || 0)}</span></div>
               <div><b>شبکه و نمایشگر</b><span>{(coreHardwareGroups.network?.length || 0) + (coreHardwareGroups.monitor?.length || 0)}</span></div>
             </div>
-            {Object.entries(coreHardwareGroups).map(([group,items]) => (
+            <div className="inventory-filters">
+              <input value={hardwareQuery} onChange={(e) => setHardwareQuery(e.target.value)} placeholder="جستجو در نام، مدل، سازنده، سریال و جزئیات..." aria-label="جستجوی سخت‌افزار" />
+              <select value={hardwareTypeFilter} onChange={(e) => setHardwareTypeFilter(e.target.value)}><option value="all">همه دسته‌ها</option>{Object.keys(coreHardwareGroups).sort().map((key) => <option key={key} value={key}>{groupLabels[key] || key}</option>)}</select>
+              <select value={hardwareManufacturerFilter} onChange={(e) => setHardwareManufacturerFilter(e.target.value)}><option value="all">همه سازندگان</option>{hardwareManufacturers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <button className="refresh" onClick={() => {setHardwareQuery("");setHardwareTypeFilter("all");setHardwareManufacturerFilter("all");}}>پاک‌کردن فیلترها</button>
+              <span className="inventory-filter-count">{Object.values(filteredCoreHardware).reduce((n, rows) => n + rows.length, 0)} نتیجه</span>
+            </div>
+            {Object.entries(filteredCoreHardware).map(([group,items]) => (
               <details className="inventory-group" key={group}>
                 <summary><b>{groupLabels[group] || group}</b><span>{items.length} مورد</span></summary>
                 <div className="table-wrap"><table className="table">
@@ -231,7 +241,14 @@ export default function ClientDetailPage() {
               <div><h2>اتصالات جانبی ({Object.values(peripheralGroups).reduce((n, rows) => n + rows.length, 0)})</h2><p className="muted">پرینتر، کیبورد و ماوس شناسایی‌شده در آخرین جمع‌آوری سخت‌افزار</p></div>
               <a className="refresh" href={"/api/clients/export?format=hardware&agentId=" + encodeURIComponent(agentId)}>CSV تجهیزات</a>
             </div>
-            {Object.entries(peripheralGroups).map(([group,items]) => (
+            <div className="inventory-filters">
+              <input value={hardwareQuery} onChange={(e) => setHardwareQuery(e.target.value)} placeholder="جستجو در نام، مدل، سازنده، درایور و پورت..." aria-label="جستجوی تجهیزات جانبی" />
+              <select value={hardwareTypeFilter} onChange={(e) => setHardwareTypeFilter(e.target.value)}><option value="all">همه تجهیزات</option><option value="printer">پرینتر</option><option value="keyboard">کیبورد</option><option value="mouse">ماوس</option></select>
+              <select value={hardwareManufacturerFilter} onChange={(e) => setHardwareManufacturerFilter(e.target.value)}><option value="all">همه سازندگان</option>{hardwareManufacturers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <button className="refresh" onClick={() => {setHardwareQuery("");setHardwareTypeFilter("all");setHardwareManufacturerFilter("all");}}>پاک‌کردن فیلترها</button>
+              <span className="inventory-filter-count">{Object.values(filteredPeripheralGroups).reduce((n, rows) => n + rows.length, 0)} نتیجه</span>
+            </div>
+            {Object.entries(filteredPeripheralGroups).map(([group,items]) => (
               <details className="inventory-group" key={group} open>
                 <summary><b>{groupLabels[group] || group}</b><span>{items.length} مورد</span></summary>
                 <div className="table-wrap"><table className="table">
@@ -258,7 +275,13 @@ export default function ClientDetailPage() {
               <div><h2>نرم‌افزارهای نصب‌شده ({filteredSoftware.length})</h2><p className="muted">آخرین جمع‌آوری: {dateText(sync.software?.collectedAt)}</p></div>
               <a className="refresh" href={"/api/clients/export?format=software&agentId=" + encodeURIComponent(agentId)}>CSV نرم‌افزارها</a>
             </div>
-            <input value={softwareQuery} onChange={(e) => setSoftwareQuery(e.target.value)} placeholder="جستجوی نام، نسخه، ناشر یا معماری..." />
+            <div className="inventory-filters">
+              <input value={softwareQuery} onChange={(e) => setSoftwareQuery(e.target.value)} placeholder="جستجو در نام، نسخه، ناشر، محل نصب و معماری..." aria-label="جستجوی نرم‌افزار" />
+              <select value={softwarePublisherFilter} onChange={(e) => setSoftwarePublisherFilter(e.target.value)}><option value="all">همه ناشران</option>{softwarePublishers.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <select value={softwareArchitectureFilter} onChange={(e) => setSoftwareArchitectureFilter(e.target.value)}><option value="all">همه معماری‌ها</option>{softwareArchitectures.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+              <button className="refresh" onClick={() => {setSoftwareQuery("");setSoftwarePublisherFilter("all");setSoftwareArchitectureFilter("all");}}>پاک‌کردن فیلترها</button>
+              <span className="inventory-filter-count">{filteredSoftware.length} نتیجه از {software.length}</span>
+            </div>
             <div className="table-wrap"><table className="table">
               <thead><tr><th>نام نرم‌افزار</th><th>نسخه</th><th>ناشر</th><th>تاریخ نصب</th><th>معماری</th><th>محل نصب</th></tr></thead>
               <tbody>{filteredSoftware.map((item) => <tr key={item.software_key}>
