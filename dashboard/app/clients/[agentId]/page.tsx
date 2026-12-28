@@ -100,20 +100,6 @@ export default function ClientDetailPage() {
     if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
     return !q || [item.name,item.manufacturer,item.model,item.serial_number,item.version,item.details_json].some((v) => searchText(v).includes(q));
   })]).filter(([, items]) => items.length > 0)), [peripheralGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
-  const filteredSoftware = useMemo(() => {
-    const q = softwareQuery.trim().toLocaleLowerCase();
-    return software.filter((item) => {
-      if (softwarePublisherFilter !== "all" && item.publisher !== softwarePublisherFilter) return false;
-      if (softwareArchitectureFilter !== "all" && item.architecture !== softwareArchitectureFilter) return false;
-      return !q || [item.name,item.version,item.publisher,item.architecture,item.install_date,item.install_location,item.source].some((v) => searchText(v).includes(q));
-    });
-  }, [software, softwareQuery, softwarePublisherFilter, softwareArchitectureFilter]);
-
-  if (loading && !client) return <main className="shell"><section className="card">در حال دریافت اطلاعات کلاینت...</section></main>;
-  if (error && !client) return <main className="shell"><section className="card"><p>{error}</p><button className="refresh" onClick={() => router.push("/")}>بازگشت</button></section></main>;
-  if (!client) return null;
-
-  const statusLabel = client.status === "online" ? "آنلاین" : client.status === "recent" ? "اخیراً دیده‌شده" : "آفلاین";
   const hardwareGroups = hardware.reduce<Record<string, HardwareItem[]>>((acc, item) => {
     const key = String(item.component_type || "other");
     (acc[key] ||= []).push(item);
@@ -132,6 +118,21 @@ export default function ClientDetailPage() {
     network: "کارت‌های شبکه", monitor: "نمایشگر", battery: "باتری", tpm: "TPM",
     os: "سیستم‌عامل", printer: "پرینترها", keyboard: "کیبوردها", mouse: "ماوس‌ها"
   };
+  const filteredSoftware = useMemo(() => {
+    const q = softwareQuery.trim().toLocaleLowerCase();
+    return software.filter((item) => {
+      if (softwarePublisherFilter !== "all" && item.publisher !== softwarePublisherFilter) return false;
+      if (softwareArchitectureFilter !== "all" && item.architecture !== softwareArchitectureFilter) return false;
+      return !q || [item.name,item.version,item.publisher,item.architecture,item.install_date,item.install_location,item.source].some((v) => searchText(v).includes(q));
+    });
+  }, [software, softwareQuery, softwarePublisherFilter, softwareArchitectureFilter]);
+
+  if (loading && !client) return <main className="shell"><section className="card">در حال دریافت اطلاعات کلاینت...</section></main>;
+  if (error && !client) return <main className="shell"><section className="card"><p>{error}</p><button className="refresh" onClick={() => router.push("/")}>بازگشت</button></section></main>;
+  if (!client) return null;
+
+  const statusLabel = client.status === "online" ? "آنلاین" : client.status === "recent" ? "اخیراً دیده‌شده" : "آفلاین";
+
 
   return (
     <main className="shell">
