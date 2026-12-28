@@ -8,7 +8,8 @@ export default function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("network-monitor-theme");
+    let saved = "dark";
+    try { saved = window.localStorage.getItem("network-monitor-theme") || "dark"; } catch {}
     const next: Theme = saved === "light" ? "light" : "dark";
     setTheme(next);
     document.documentElement.dataset.theme = next;
