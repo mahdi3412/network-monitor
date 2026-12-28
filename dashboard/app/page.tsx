@@ -147,8 +147,7 @@ export default function Home() {
     fetch("/api/network-ranges?config=1", { cache: "no-store" })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
-        if (data?.ranges) setConfiguredRangesText(data.ranges.join("
-"));
+        if (data?.ranges) setConfiguredRangesText(data.ranges.join("\n"));
       })
       .catch(() => {});
 
@@ -252,8 +251,7 @@ export default function Home() {
         return;
       }
 
-      setConfiguredRangesText((data.ranges || []).join("
-"));
+      setConfiguredRangesText((data.ranges || []).join("\n"));
       setRangeMessage("رنج‌ها ذخیره شدند؛ اسکن شبکه شروع شد.");
 
       setScanning(true);
