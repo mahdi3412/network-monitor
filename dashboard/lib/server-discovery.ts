@@ -848,17 +848,17 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         const placeholders = completedForSnmp.map(() => "?").join(",");
         const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
         const candidates = await all<{ ip: string; subnet: string; hostname: string | null }>(
-          \`SELECT h.ip,h.subnet,h.hostname FROM network_hosts h
-           WHERE h.agent_id=? AND h.subnet IN (\${placeholders}) AND h.last_seen>=?
+          `SELECT h.ip,h.subnet,h.hostname FROM network_hosts h
+           WHERE h.agent_id=? AND h.subnet IN (${placeholders}) AND h.last_seen>=?
              AND NOT EXISTS (SELECT 1 FROM network_snmp_probes p WHERE p.ip=h.ip AND p.last_attempt>=?)
            ORDER BY CASE WHEN h.device_type IN ('switch','router','firewall','access_point') THEN 0 ELSE 1 END,
              COALESCE((SELECT p.last_attempt FROM network_snmp_probes p WHERE p.ip=h.ip),'') ASC
-           LIMIT 64\`,
+           LIMIT 64`,
           [SERVER_ID, ...completedForSnmp.map((item) => item.subnet), state.startedAt || now, cutoff]
         );
         const results = await mapInBatches(candidates, 4, 75, async (host) => ({
           host, discovery: await discoverSnmpSwitch(host.ip, snmpCommunity)
-        }));
+        }), () => expired());
         for (const { host, discovery } of results) {
           if (expired()) break;
           const observedAt = new Date().toISOString();
