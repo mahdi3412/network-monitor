@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp } from "../lib/discovery-utils";
+import { decodeSnmpOid } from "../lib/local-discovery";
 
 test("ARP fallback includes probed hosts that block ICMP without including unrelated cached neighbours", () => {
   const results = [
@@ -78,4 +79,9 @@ test("locally administered and multicast MACs are not used as stable device iden
     { ip: "192.0.2.41", mac: "02:11:22:33:44:55", last_seen: "2026-12-28T11:00:00Z" }
   ];
   assert.equal(mergeHostIdentity(rows).length, 2);
+});
+
+test("SNMP BER OID decoder preserves bridge FDB and MAC index arcs", () => {
+  const encoded = Buffer.from([43, 6, 1, 2, 1, 17, 4, 3, 1, 2, 0, 17, 34, 51, 68, 85]);
+  assert.deepEqual(decodeSnmpOid(encoded), [1, 3, 6, 1, 2, 1, 17, 4, 3, 1, 2, 0, 17, 34, 51, 68, 85]);
 });
