@@ -544,7 +544,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
     };
     const directoryByIp = await loadDirectoryByIp();
     const dhcpResult = await getDhcpLeases();
-    const dhcpByIp = new Map(dhcpResult.leases.map((lease) => [lease.ip, lease]));
+    const dhcpByIp = new Map<string, DhcpLease>(dhcpResult.leases.map((lease) => [lease.ip, lease] as const));
     const gatewayIps = new Set(await detectDefaultGatewayIps());
 
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
