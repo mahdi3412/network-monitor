@@ -754,7 +754,7 @@ export async function scanServerHost(ip: string) {
       subnet = matching.subnet;
     } else {
       const neighbors = await getIpv6NeighborTable();
-      if (!neighbors.some((item) => item.ip.toLowerCase() === ip.toLowerCase())) {
+      if (!neighbors.some((item) => item.ip.toLowerCase() === ip.toLowerCase() && ["REACHABLE", "DELAY", "PROBE"].includes(item.state.toUpperCase()))) {
         throw new Error("اسکن IPv6 فقط برای همسایه‌هایی مجاز است که در Neighbor Cache سیستم‌عامل ثبت شده‌اند.");
       }
     }
