@@ -12,7 +12,7 @@ const navigation = [
     { label: "نمای کلی", href: "/", icon: "◫", enabled: true },
     { label: "نقشه شبکه", href: "/?view=network#topology", icon: "⌘", enabled: true },
     { label: "اسکن شبکه", href: "/?view=network#scan", icon: "⌁", enabled: true },
-    { label: "هشدارها و رخدادها", href: "#", icon: "◉", enabled: false }
+    { label: "هشدارها و رخدادها", href: "/events", icon: "◉", enabled: true }
   ]},
   { section: "دارایی‌ها", items: [
     { label: "سیستم‌ها و کلاینت‌ها", href: "/clients", icon: "▣", enabled: true },
