@@ -5,7 +5,7 @@ import dns from "node:dns/promises";
 import { all, initDb, run, runWithId } from "./db";
 import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./network-ranges";
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
-import { cidrInfo, intToIp, planRanges, scanConfig, type ScanConfig, type ScanPlan } from "./scan-config";
+import { cidrInfo, intToIp, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
 import { mergeProbeResultsWithArp } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
