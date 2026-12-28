@@ -167,7 +167,10 @@ export default function ScanPage() {
           <div><span>تغییرکرده</span><strong>{(changes?.changedDevices.length||0).toLocaleString("fa-IR")}</strong></div>
         </div>
         {changes?.note&&<p className="settings-help">{changes.note}</p>}
+        {changes?.newDevices.slice(0,20).map((item,index)=><div className="scan-change-row" key={"new-"+item.identity_key+index}><b>{item.hostname||item.ip}</b><span>دستگاه جدید</span><small dir="ltr">{item.ip}</small></div>)}
+        {changes?.disappearedDevices.slice(0,20).map((item,index)=><div className="scan-change-row" key={"missing-"+item.identity_key+index}><b>{item.hostname||item.ip}</b><span>در اسکن اخیر دیده نشد</span><small dir="ltr">{item.ip}</small></div>)}
         {changes?.changedDevices.slice(0,20).map((item,index)=><div className="scan-change-row" key={item.after.identity_key+index}><b>{item.after.hostname||item.after.ip}</b><span>{item.changes.join("، ")}</span><small dir="ltr">{item.before.ip} → {item.after.ip}</small></div>)}
+        {!!((changes?.newDevices.length||0)+(changes?.disappearedDevices.length||0)+(changes?.changedDevices.length||0))&&<p className="settings-help">برای هر دسته حداکثر ۲۰ مورد در این نما نشان داده می‌شود؛ شمارنده‌های بالا تعداد کل را نمایش می‌دهند.</p>}
       </section>
 
       <section className="scan-engine-card">
