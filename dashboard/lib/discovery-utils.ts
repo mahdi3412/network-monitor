@@ -89,7 +89,8 @@ export function classifyDevice(evidence: DeviceEvidence): DeviceClassification {
   if (/linux|ubuntu|debian|red hat|centos|suse/.test(os)) return score("linux_server", 0.9, "active-directory-os");
 
   if (services.has("printer") || services.has("ipp") || services.has("lpd")) {
-    return score("printer", services.has("printer") ? 0.9 : 0.78, "printer-service");
+    const network = services.has("ipp") || services.has("lpd");
+    return score(network ? "network_printer" : "printer", services.has("printer") ? 0.9 : 0.78, "printer-service");
   }
   if (services.has("rtsp") || /(^|[-_.])(camera|cam|nvr|dvr)([-_.]|$)/.test(hostname) || /camera|nvr|dvr/.test(description)) {
     return score("camera_nvr", services.has("rtsp") ? 0.88 : 0.66, "camera-indicator");
