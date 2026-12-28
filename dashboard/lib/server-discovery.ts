@@ -172,6 +172,44 @@ async function tcpConnectDiscovery(ip: string) {
   return open.some((item) => item.open);
 }
 
+function readBerTlv(packet: Buffer, offset: number) {
+  if (offset + 2 > packet.length) return null;
+  const tag = packet[offset];
+  let length = packet[offset + 1];
+  let header = 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (!count || count > 4 || offset + 2 + count > packet.length) return null;
+    length = 0;
+    for (let index = 0; index < count; index++) length = length * 256 + packet[offset + 2 + index];
+    header += count;
+  }
+  const valueStart = offset + header;
+  const next = valueStart + length;
+  if (next > packet.length) return null;
+  return { tag, length, valueStart, next };
+}
+
+function parseSnmpSysName(packet: Buffer): string {
+  const outer = readBerTlv(packet, 0);
+  if (!outer || outer.tag !== 0x30) return "";
+  const version = readBerTlv(packet, outer.valueStart);
+  const community = version && readBerTlv(packet, version.next);
+  const pdu = community && readBerTlv(packet, community.next);
+  if (!pdu || pdu.tag !== 0xa2) return "";
+  const requestId = readBerTlv(packet, pdu.valueStart);
+  const errorStatus = requestId && readBerTlv(packet, requestId.next);
+  const errorIndex = errorStatus && readBerTlv(packet, errorStatus.next);
+  const bindings = errorIndex && readBerTlv(packet, errorIndex.next);
+  if (!bindings || bindings.tag !== 0x30) return "";
+  if (errorStatus && errorStatus.length && packet[errorStatus.valueStart] !== 0) return "";
+  const binding = readBerTlv(packet, bindings.valueStart);
+  const oid = binding && readBerTlv(packet, binding.valueStart);
+  const value = oid && readBerTlv(packet, oid.next);
+  if (!value || value.tag !== 0x04) return "";
+  return packet.toString("utf8", value.valueStart, value.next).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 253);
+}
+
 async function getSnmpIdentity(ip: string) {
   const community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim();
   if (!community) return { hostname: "", status: "disabled" };
@@ -194,10 +232,10 @@ async function getSnmpIdentity(ip: string) {
     }
     return tlv(0x06, Buffer.from(out));
   };
-  const requestId = crypto.randomInt(1, 0x7fffffff);
+  const requestId = crypto.randomInt(1, 127);
   const varbind = tlv(0x30, Buffer.concat([oid("1.3.6.1.2.1.1.5.0"), tlv(0x05, Buffer.alloc(0))]));
   const pdu = tlv(0xa0, Buffer.concat([
-    tlv(0x02, Buffer.from([requestId & 0xff])),
+    tlv(0x02, Buffer.from([requestId])),
     tlv(0x02, Buffer.from([0])),
     tlv(0x02, Buffer.from([0])),
     tlv(0x30, varbind)
@@ -210,20 +248,16 @@ async function getSnmpIdentity(ip: string) {
     const finish = (value: { hostname: string; status: string }) => {
       if (done) return;
       done = true;
-      try {
-        socket.close();
-      } catch {}
+      try { socket.close(); } catch {}
       resolve(value);
     };
     const timer = setTimeout(() => finish({ hostname: "", status: "timeout" }), 1600);
-    socket.once("error", () => {
+    socket.once("error", () => finish({ hostname: "", status: "error" }));
+    socket.once("message", (message, remote) => {
       clearTimeout(timer);
-      finish({ hostname: "", status: "error" });
-    });
-    socket.once("message", (message) => {
-      clearTimeout(timer);
-      const printable = message.toString("latin1").replace(/[^\x20-\x7e]+/g, " ").replace(/\s+/g, " ").trim();
-      finish({ hostname: printable.match(/[A-Za-z0-9][A-Za-z0-9._-]{1,253}/)?.[0] || "", status: "success" });
+      if (remote.address !== ip) return finish({ hostname: "", status: "error" });
+      const hostname = parseSnmpSysName(message);
+      finish({ hostname, status: hostname ? "success" : "empty-response" });
     });
     socket.send(packet, 161, ip, (error) => {
       if (error) {
