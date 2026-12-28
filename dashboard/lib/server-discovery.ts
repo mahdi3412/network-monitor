@@ -585,6 +585,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       ...emptyProgress(), phase: "scanning", totalRanges: plan.ranges.length,
       totalHosts: plan.totalHosts
     };
+    state.progress.phase = "scanning";
     const directoryByIp = await loadDirectoryByIp();
     const dhcpResult = await getDhcpLeases();
     const dhcpByIp = new Map<string, DhcpLease>(dhcpResult.leases.map((lease) => [lease.ip, lease] as const));
