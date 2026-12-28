@@ -100,7 +100,7 @@ export function classifyDevice(evidence: DeviceEvidence): DeviceClassification {
   if (services.has("nas") || /synology|qnap/.test(vendor.toLowerCase()) || services.has("smb") && /nas|storage/.test(hostname)) {
     return score("nas_storage", 0.82, "storage-indicator");
   }
-  if (services.has("snmp") && /cisco|ubiquiti|aruba|hewlett|tp-link|juniper|fortinet/.test(vendor.toLowerCase())) {
+  if (services.has("snmp") && /cisco|ubiquiti|aruba|hewlett|hp enterprise|tp-link|juniper|fortinet/.test(vendor.toLowerCase())) {
     return score("switch", 0.76, "snmp-and-network-vendor");
   }
   if (services.has("rdp") || services.has("smb") || services.has("rpc")) {
