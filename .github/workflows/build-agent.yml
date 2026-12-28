@@ -1,0 +1,41 @@
+name: Build Windows Agent
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "client/**"
+      - ".github/workflows/build-agent.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-agent:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install agent dependencies
+        run: npm ci --prefix client
+      - name: Build Windows agent
+        run: npm run build --prefix client
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = "client/dist/win-unpacked/NetworkMonitorAgent.exe"
+          if (-not (Test-Path $exe)) { throw "Agent executable was not produced: $exe" }
+          Get-Item $exe | Select-Object FullName,Length
+      - name: Upload Windows agent
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetworkMonitorAgent-windows-x64
+          path: client/dist/win-unpacked/
+          if-no-files-found: error
+          retention-days: 30
