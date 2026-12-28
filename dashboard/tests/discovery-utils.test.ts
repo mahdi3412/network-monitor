@@ -85,3 +85,7 @@ test("SNMP BER OID decoder preserves bridge FDB and MAC index arcs", () => {
   const encoded = Buffer.from([43, 6, 1, 2, 1, 17, 4, 3, 1, 2, 0, 17, 34, 51, 68, 85]);
   assert.deepEqual(decodeSnmpOid(encoded), [1, 3, 6, 1, 2, 1, 17, 4, 3, 1, 2, 0, 17, 34, 51, 68, 85]);
 });
+
+test("SNMP BER OID decoder handles multi-byte base-128 subidentifiers", () => {
+  assert.deepEqual(decodeSnmpOid(Buffer.from([43, 6, 1, 4, 1, 0xbf, 0x08])), [1, 3, 6, 1, 4, 8072]);
+});
