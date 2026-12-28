@@ -172,10 +172,11 @@ export async function GET() {
     let switchNode = nodes.find((node) => node.ip === switchIp || node.ips?.includes(switchIp));
     if (!switchNode) {
       const id = "snmp-switch:" + switchIp;
-      switchNode = { id, kind: "switch", label: String(row.switch_hostname || "SNMP switch"), ip: switchIp, confidence: 0.82, status: "unknown", agentManaged: false, evidence: ["snmp-bridge-forwarding-table"], diagnostics: { snmpFdb: "success" } };
+      switchNode = { id, kind: "switch", label: String(row.switch_hostname || "SNMP switch"), ip: switchIp, mac: row.switch_mac || undefined, vendor: lookupMacVendor(String(row.switch_mac || "")) || undefined, confidence: 0.82, status: "unknown", agentManaged: false, evidence: ["snmp-bridge-forwarding-table"], diagnostics: { snmpFdb: "success" } };
       nodes.push(switchNode);
     } else {
       if (switchNode.kind === "unknown") switchNode.kind = "switch";
+      if (!switchNode.mac && row.switch_mac) switchNode.mac = String(row.switch_mac);
       switchNode.confidence = Math.max(switchNode.confidence, 0.9);
       switchNode.evidence = Array.from(new Set([...switchNode.evidence, "snmp-bridge-forwarding-table"]));
     }
