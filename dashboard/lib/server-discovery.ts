@@ -12,9 +12,9 @@ import { getEffectiveScanConfig } from "./scan-settings";
 import { discoverMdns, discoverSsdp, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
-//  - passive: فقط جدول ARP و DNS (هیچ بسته‌ای به میزبان‌ها فرستاده نمی‌شود)
-//  - light (پیش‌فرض): ping با نرخ پایین + DNS معکوس + NetBIOS فقط برای میزبانی که نامش پیدا نشد
-//  - full: light + بررسی چند پورت و SNMP (اختیاری)
+ //  - passive: جدول ARP/DNS و IPv6 Neighbor Cache؛ DHCP Lease فقط در صورت تنظیم مجاز
+ //  - light (پیش‌فرض): ICMP با نرخ پایین، DNS معکوس، NetBIOS و یک درخواست محدود mDNS/SSDP
+ //  - full: light + TCP Connect و پورت‌های منتخب + SNMP v2c فقط خواندنی (اختیاری)
 // هیچ روشی که با حساب کاربری سرور به ماشین‌ها وارد شود (WMI، CIM، net view، query user) اجرا نمی‌شود.
 
 const execFileAsync = promisify(execFile);
