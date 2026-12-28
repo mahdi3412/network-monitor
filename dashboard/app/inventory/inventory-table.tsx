@@ -43,6 +43,7 @@ export default function InventoryTable({ mode }: { mode: Mode }) {
   const [architecture, setArchitecture] = useState("all");
   const [type, setType] = useState("all");
   const [page, setPage] = useState(1);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -76,7 +77,7 @@ export default function InventoryTable({ mode }: { mode: Mode }) {
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [mode, query, publisher, architecture, type, page]);
+  }, [mode, query, publisher, architecture, type, page, refreshKey]);
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const title = mode === "software" ? "موجودی نرم‌افزار" : mode === "hardware" ? "موجودی سخت‌افزار" : "تجهیزات جانبی";
@@ -103,7 +104,7 @@ export default function InventoryTable({ mode }: { mode: Mode }) {
     <main className="page-shell global-inventory-page">
       <div className="page-heading">
         <div><div className="eyebrow">ASSET INVENTORY</div><h1>{title}</h1><p className="muted">{subtitle}</p></div>
-        <button className="refresh" onClick={() => setPage((current) => current)} disabled={loading}>به‌روزرسانی</button>
+        <button className="refresh" onClick={() => setRefreshKey((current) => current + 1)} disabled={loading}>به‌روزرسانی</button>
       </div>
 
       <div className="global-inventory-summary">
