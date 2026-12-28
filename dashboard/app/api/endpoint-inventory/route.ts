@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { all, initDb, transaction } from "../../../lib/db";
-import { cleanText, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
+import { cleanText, hasUsableInventory, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +32,11 @@ export async function POST(req: Request) {
     const normalized = type === "hardware"
       ? normalizeHardware(items, collectedAt)
       : normalizeSoftware(items, collectedAt);
+
+    // Never replace a known-good inventory snapshot with an empty/fully-invalid collection.
+    if (!hasUsableInventory(normalized)) {
+      return NextResponse.json({ error: "empty inventory snapshot rejected; existing inventory was preserved" }, { status: 422 });
+    }
 
     const statements: Array<{ sql: string; params: any[] }> = type === "hardware"
       ? [
