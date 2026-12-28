@@ -199,12 +199,12 @@ export function enumerateInterfaces() {
   })));
 }
 
-export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string }>> {
+export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string; protocol: string }>> {
   if (process.platform === "win32") return [];
   try {
     const { stdout } = await execFileAsync("lldpcli", ["show", "neighbors", "-f", "json"], { timeout: 3000, maxBuffer: 1024 * 1024 });
     const data = JSON.parse(String(stdout || "{}"));
-    const result: Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string }> = [];
+    const result: Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string; protocol: string }> = [];
     const interfaces = data?.lldp?.interface || {};
     for (const [interfaceName, value] of Object.entries<any>(interfaces)) {
       const rawNeighbors = value?.chassis;
@@ -219,7 +219,8 @@ export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string;
           interfaceName,
           systemName: field(neighbor?.name) || field(neighbor?.descr),
           portId: field(neighbor?.port?.id) || field(neighbor?.port),
-          chassisId: field(neighbor?.id) || field(neighbor?.chassisid)
+          chassisId: field(neighbor?.id) || field(neighbor?.chassisid),
+          protocol: field(value?.via) || field(neighbor?.via) || "LLDP"
         });
       }
     }
