@@ -53,9 +53,9 @@ export default function ScanPage() {
   useEffect(()=>{void load();const timer=setInterval(()=>void load(),3000);return()=>clearInterval(timer);},[load]);
 
   const methods=useMemo(()=>{
-    if(settings.profile==="passive")return ["جدول ARP و IPv6 Neighbor Cache","Reverse DNS از داده‌های موجود","بدون ارسال بسته به میزبان‌ها"];
+    if(settings.profile==="passive")return ["جدول ARP و IPv6 Neighbor Cache","Reverse DNS از داده‌های موجود","DHCP Lease فقط با سرور مجاز","بدون ارسال بسته به میزبان‌ها"];
     if(settings.profile==="full")return ["همه روش‌های Light","TCP Connect برای میزبان‌های بدون پاسخ ICMP/ARP","کشف منتخب سرویس‌ها و پورت‌ها","SNMP اختیاری در صورت تنظیم Community","mDNS و SSDP با یک درخواست محدود در هر اجرا","DHCP Lease فقط با سرور و دسترسی مجاز"];
-    return ["ARP و ICMP با نرخ کنترل‌شده","Reverse DNS و NetBIOS در صورت نیاز","mDNS و SSDP با یک درخواست محدود در هر اجرا","بدون اسکن گسترده پورت"];
+    return ["ARP و ICMP با نرخ کنترل‌شده","Reverse DNS و NetBIOS در صورت نیاز","mDNS و SSDP با یک درخواست محدود در هر اجرا","DHCP Lease در صورت تنظیم مجاز","بدون اسکن گسترده پورت"];
   },[settings.profile]);
 
   async function saveProfile(){
