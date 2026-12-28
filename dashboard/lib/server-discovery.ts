@@ -736,7 +736,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         const identityKey = stableMac ? "mac:" + stableMac : old?.identity_key || "ip:" + lease.ip;
         const classification = classifyDevice({ method: "dhcp-lease", hostname: lease.hostname || old?.hostname || "", mac: lease.mac || old?.mac || "" });
         const hostname = old?.hostname || lease.hostname;
-        const mac = old?.mac || lease.mac;
+        const mac = stableMac ? lease.mac : old?.mac || lease.mac;
         const deviceType = old?.device_type && old.device_type !== "unknown" ? old.device_type : classification.deviceType;
         const vendor = old?.device_vendor || lookupMacVendor(mac);
         const confidence = Math.max(Number(old?.detection_confidence || 0), classification.confidence);
