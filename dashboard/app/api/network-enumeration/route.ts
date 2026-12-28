@@ -1,18 +1,19 @@
 import { NextResponse } from "next/server";
 import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server-network";
-import { enumerateInterfaces, getIpv6NeighborTable, getLldpNeighbors } from "../../../lib/local-discovery";
+import { enumerateInterfaces, getDhcpLeases, getIpv6NeighborTable, getLldpNeighbors } from "../../../lib/local-discovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET() {
-  const [interfaces, ranges, gateways, ipv6Neighbors, lldpNeighbors] = await Promise.all([
+  const [interfaces, ranges, gateways, ipv6Neighbors, lldpNeighbors, dhcp] = await Promise.all([
     Promise.resolve(enumerateInterfaces()),
     detectServerRanges(),
     detectDefaultGatewayIps(),
     getIpv6NeighborTable(),
-    getLldpNeighbors()
+    getLldpNeighbors(),
+    getDhcpLeases()
   ]);
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
@@ -24,8 +25,9 @@ export async function GET() {
       mode: "passive-neighbor-cache"
     },
     lldp: { available: lldpNeighbors.length > 0, neighbors: lldpNeighbors },
+    dhcp: { status: dhcp.status, leases: dhcp.leases },
     limitations: [
-      "DHCP Lease به‌صورت پیش‌فرض از سرور DHCP خوانده نمی‌شود؛ برای این کار باید اتصال مجاز و پیکربندی‌شده به DHCP Server تعریف شود.",
+      "DHCP فقط با متغیرهای NETWORK_DHCP_SERVER و NETWORK_DHCP_SCOPE و دسترسی مجاز حساب سرویس خوانده می‌شود؛ در غیر این صورت غیرفعال است.",
       "IPv6 فعلاً از جدول Neighbor سیستم‌عامل خوانده می‌شود و اسکن فعال کل Prefix انجام نمی‌شود.",
       "LLDP فقط در صورت نصب و دسترسی lldpcli روی میزبان Dashboard گزارش می‌شود."
     ]
