@@ -9,6 +9,19 @@ test("SNMP parser rejects malformed and non-response packets safely", () => {
   assert.equal(parseSnmpResponse(Buffer.from("not-snmp")), null);
 });
 
+test("SNMPv2c response decoder reads request IDs, OIDs and octet values", () => {
+  const packet = Buffer.from([
+    0x30,0x2a, 0x02,0x01,0x01, 0x04,0x06,0x70,0x75,0x62,0x6c,0x69,0x63,
+    0xa2,0x1d, 0x02,0x02,0x03,0xe9, 0x02,0x01,0x00, 0x02,0x01,0x00,
+    0x30,0x11, 0x30,0x0f, 0x06,0x08,0x2b,0x06,0x01,0x02,0x01,0x01,0x05,0x00,
+    0x04,0x03,0x73,0x77,0x31
+  ]);
+  const decoded = parseSnmpResponse(packet);
+  assert.equal(decoded?.requestId, 1001);
+  assert.equal(decoded?.errorStatus, 0);
+  assert.deepEqual(decoded?.bindings, [{ oid: "1.3.6.1.2.1.1.5.0", type: 0x04, value: "sw1" }]);
+});
+
 test("switch table parser resolves bridge ports to interface names and MAC learning", () => {
   const result = parseSwitchTables({
     ip: "192.0.2.2",
