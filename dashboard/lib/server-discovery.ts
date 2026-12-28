@@ -87,6 +87,7 @@ async function getArpTable() {
       for (const line of String(stdout || "").split(/\r?\n/)) {
         const parts = line.trim().split(/\s+/);
         if (parts.length < 3 || !/^\d+\.\d+\.\d+\.\d+$/.test(parts[0])) continue;
+        if (parts[2].toLowerCase() !== "dynamic") continue;
         if (!/^[0-9a-f]{2}([-:][0-9a-f]{2}){5}$/i.test(parts[1])) continue;
         result.set(parts[0], parts[1].replace(/-/g, ":").toLowerCase());
       }
