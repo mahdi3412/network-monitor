@@ -94,7 +94,7 @@ async function getArpTable() {
     } else {
       const { stdout } = await execFileAsync("ip", ["neigh"], { timeout: 3000 });
       for (const line of String(stdout || "").split(/\r?\n/)) {
-        const match = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+.*?lladdr\s+([0-9a-f:]{17})\s+(REACHABLE|STALE|DELAY|PROBE)\b/i);
+        const match = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+.*?lladdr\s+([0-9a-f:]{17})\s+(?:router\s+)?(REACHABLE|STALE|DELAY|PROBE)\b/i);
         if (match) result.set(match[1], match[2].toLowerCase());
       }
     }
