@@ -46,6 +46,7 @@ const state = ((globalThis as any).__networkMonitorScan ??= {
   progress: ScanProgress;
 };
 state.progress ??= emptyProgress();
+state.progress.errors ??= 0;
 
 const tcpPorts = [
   { port: 445, name: "SMB" },
