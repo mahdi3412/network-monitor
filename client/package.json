@@ -26,5 +26,8 @@
     "win": {
       "target": "dir"
     }
+  },
+  "allowScripts": {
+    "electron@45.8.2": true
   }
 }
