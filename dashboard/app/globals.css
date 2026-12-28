@@ -252,3 +252,18 @@ input::placeholder,textarea::placeholder{color:#70839D}
 [data-theme="light"] .inventory-group{background:#fff;border-color:var(--border)}
 [data-theme="light"] .inventory-group[open]>summary{border-color:var(--border)}
 [data-theme="light"] .inventory-extra pre{background:#F0F4F9;color:#344A64}
+
+/* On compact screens, keep global search available while reducing header chrome. */
+@media(max-width:1120px) and (min-width:761px){.topbar-tools{display:flex}.global-search{min-width:190px}.server-health{display:none}}
+@media(max-width:760px){
+  .topbar-tools{display:flex;gap:5px}
+  .global-search{min-width:0;width:145px;height:31px;padding-inline:6px}
+  .global-search input{font-size:9px}
+  .global-search button,.server-health,.topbar-actions .topbar-action{display:none}
+  .theme-toggle{width:31px;height:31px;justify-content:center;padding:0;font-size:0}
+  .theme-toggle span{font-size:16px}
+  .topbar-actions{gap:4px}
+  .app-topbar{gap:7px}
+}
+.nav-link[href="/"]{background:transparent;color:inherit}
+[data-theme="light"] .nav-link[href="/"]{background:transparent;color:inherit}
