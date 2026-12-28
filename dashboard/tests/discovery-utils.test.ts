@@ -29,6 +29,10 @@ test("device classification uses confidence and evidence instead of a single ope
   assert.ok(weak.confidence < 0.3);
 });
 
+test("IPP and LPD service evidence identifies network printers", () => {
+  assert.equal(classifyDevice({ services: ["IPP"] }).deviceType, "network_printer");
+});
+
 test("gateway and Active Directory OS evidence outrank generic port signatures", () => {
   assert.equal(classifyDevice({ gateway: true, services: ["SMB"] }).deviceType, "router");
   const server = classifyDevice({ directoryOperatingSystem: "Windows Server 2022", services: ["RDP"] });
