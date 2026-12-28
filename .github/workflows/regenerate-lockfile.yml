@@ -1,6 +1,9 @@
 name: Regenerate dependency lockfile
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - security/dependency-upgrade-lockfile
