@@ -90,7 +90,7 @@ npm run build && npm start
 - Reverse DNS، NetBIOS، تطبیق IP با Active Directory و اطلاعات DHCP Lease (در صورت تنظیم مجاز).
 - mDNS و SSDP با یک درخواست محدود از هر پروتکل در هر اسکن غیر-Passive.
 - IPv6 Neighbor Cache به‌صورت خواندنی؛ اسکن فعال کل Prefixهای IPv6 هنوز فعال نیست.
-- SNMP فقط با Community تنظیم‌شده و برای خواندن هویت دستگاه؛ جدول کامل MAC/VLAN سوئیچ‌ها و CDP هنوز پیاده‌سازی نشده است.
+- SNMP فقط با Community تنظیم‌شده و برای خواندن هویت دستگاه؛ جدول forwarding و VLAN سوئیچ‌ها از SNMP هنوز پیاده‌سازی نشده است. CDP در صورت گزارش ابزار lldpd قابل دریافت است.
 - LLDP و در صورت پشتیبانی lldpd، CDP فقط با دسترسی lldpcli در Linux یا Get-NetAdapterLldp در Windows؛ همسایه مستقیم از رابطه منطقی Subnet جدا نمایش داده می‌شود.
 
 برای DHCP Lease در ویندوز، ماژول PowerShell DhcpServer و دسترسی Read-only حساب اجرای Dashboard به سرور DHCP لازم است:
