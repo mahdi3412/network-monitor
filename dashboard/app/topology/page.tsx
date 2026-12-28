@@ -152,7 +152,7 @@ export default function TopologyPage() {
       </div>
 
       <section className="topology-canvas-card">
-        <div className="topology-section-heading"><div><h2>نمای ارتباطات منطقی</h2><p className="muted">خطوط عضویت شبکه و مسیر پیش‌فرض را نشان می‌دهند؛ اتصال فیزیکی حدس زده نمی‌شود.</p></div><span className="muted">به‌روزرسانی: {faDate(data?.generatedAt)}</span></div>
+        <div className="topology-section-heading"><div><h2>نمای ارتباطات منطقی</h2><p className="muted">خط سبز اتصال مستقیم اعلام‌شده با LLDP/CDP است؛ خط بنفش مسیر یادگیری MAC در جدول FDB را نشان می‌دهد و الزاماً کابل مستقیم نیست.</p></div><span className="muted">به‌روزرسانی: {faDate(data?.generatedAt)}</span></div>
         {loading && !data ? <div className="empty-state">در حال ساخت نقشه شبکه…</div> : (subnets.length || unmappedDevices.length) ? (
           <div className="topology-scroll">
             <svg viewBox={`0 0 ${positioned.width} ${positioned.height}`} role="img" aria-label="Network topology map" className="topology-svg">
@@ -161,7 +161,7 @@ export default function TopologyPage() {
                 const source = positioned.nodes.find((node) => node.id === edge.source);
                 const target = positioned.nodes.find((node) => node.id === edge.target);
                 if (!source || !target) return null;
-                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.physical ? "topology-edge-physical" : edge.relation === "mac-learned-on-port" ? "topology-edge-learning" : edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "direct LLDP adjacency" : "logical relationship"} · confidence {Math.round(edge.confidence * 100)}%</title></g>;
+                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.physical ? "topology-edge-physical" : edge.relation === "mac-learned-on-port" ? "topology-edge-learning" : edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "verified LLDP/CDP adjacency" : edge.relation === "mac-learned-on-port" ? "SNMP forwarding-table path; not necessarily a direct cable" : "logical relationship"} · confidence {Math.round(edge.confidence * 100)}%</title></g>;
               })}
               {positioned.nodes.map((node) => {
                 const isSubnet = node.kind === "subnet" || node.kind === "vlan";
