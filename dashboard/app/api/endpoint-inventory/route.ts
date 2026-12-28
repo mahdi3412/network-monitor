@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { all, initDb, transaction } from "../../../lib/db";
-import { cleanText, hasUsableInventory, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
+import { cleanText, hasUsableInventory, normalizeCollectedAt, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,8 +27,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "invalid agent credentials" }, { status: 401 });
     }
 
-    const parsedDate = body.collectedAt ? new Date(String(body.collectedAt)) : new Date();
-    const collectedAt = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+    const collectedAt = normalizeCollectedAt(body.collectedAt);
     const normalized = type === "hardware"
       ? normalizeHardware(items, collectedAt)
       : normalizeSoftware(items, collectedAt);
