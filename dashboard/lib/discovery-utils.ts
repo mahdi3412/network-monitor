@@ -156,3 +156,12 @@ export function parseServiceBanner(name: string, port: number, value: string): S
   }
   return { name, port, product, version, banner: banner.slice(0, 160) };
 }
+
+export function preserveServiceVersionEvidence(
+  previous: unknown,
+  current: ServiceVersionEvidence[],
+  serviceProbeRan: boolean
+): ServiceVersionEvidence[] {
+  if (serviceProbeRan) return current;
+  return Array.isArray(previous) ? previous as ServiceVersionEvidence[] : [];
+}
