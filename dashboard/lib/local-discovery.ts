@@ -174,10 +174,13 @@ export async function getIpv6NeighborTable(): Promise<Array<{ ip: string; mac: s
   try {
     if (process.platform === "win32") {
       const { stdout } = await execFileAsync("netsh", ["interface", "ipv6", "show", "neighbors"], { windowsHide: true, timeout: 4000 });
+      let currentInterface = "";
       for (const line of String(stdout || "").split(/\r?\n/)) {
+        const header = line.trim().match(/^Interface\s+\d+\s*:\s*(.+)$/i);
+        if (header) { currentInterface = header[1].trim(); continue; }
         const match = line.trim().match(/^(?:\d+\s+)?([0-9a-f:]{3,39})\s+([0-9a-f-]{17})\s+(\S+)$/i);
         if (!match || !match[1].includes(":") || !match[2].includes("-")) continue;
-        found.set(match[1].toLowerCase(), { ip: match[1].toLowerCase(), mac: match[2].replace(/-/g, ":").toLowerCase(), state: match[3], interfaceName: "" });
+        found.set(match[1].toLowerCase(), { ip: match[1].toLowerCase(), mac: match[2].replace(/-/g, ":").toLowerCase(), state: match[3], interfaceName: currentInterface });
       }
     } else {
       const { stdout } = await execFileAsync("ip", ["-6", "neigh"], { timeout: 4000 });
