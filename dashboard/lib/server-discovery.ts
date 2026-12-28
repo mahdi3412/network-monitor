@@ -7,7 +7,7 @@ import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./net
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
-import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, parseServiceBanner, stableMacIdentity, type ServiceVersionEvidence } from "./discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, parseServiceBanner, preserveServiceVersionEvidence, stableMacIdentity, type ServiceVersionEvidence } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
 import { discoverMdns, discoverSsdp, enumerateInterfaces, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 
@@ -537,9 +537,7 @@ async function scanRange(
         [SERVER_ID, host.ip]
       );
       const previousEvidence = (() => { try { return JSON.parse(previous[0]?.evidence_json || "{}"); } catch { return {}; } })();
-      const serviceDetails = host.diagnostics.tcpServices !== undefined
-        ? host.serviceDetails
-        : Array.isArray(previousEvidence.serviceDetails) ? previousEvidence.serviceDetails : [];
+      const serviceDetails = preserveServiceVersionEvidence(previousEvidence.serviceDetails, host.serviceDetails, host.diagnostics.tcpServices !== undefined);
       const previousMac = stableMacIdentity(previous[0]?.mac || "");
       const currentMac = stableMacIdentity(host.mac || "");
       const previousIpForMac = currentMac.length === 12
@@ -956,9 +954,7 @@ export async function scanServerHost(ip: string) {
       "SELECT last_seen,mac,device_type,services,identity_diagnostics,evidence_json FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]
     );
     const previousEvidence = (() => { try { return JSON.parse(previous[0]?.evidence_json || "{}"); } catch { return {}; } })();
-    const serviceDetails = host.diagnostics.tcpServices !== undefined
-      ? host.serviceDetails
-      : Array.isArray(previousEvidence.serviceDetails) ? previousEvidence.serviceDetails : [];
+    const serviceDetails = preserveServiceVersionEvidence(previousEvidence.serviceDetails, host.serviceDetails, host.diagnostics.tcpServices !== undefined);
     const existing = await all<{ subnet: string | null }>("SELECT subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
     subnet = subnet || existing[0]?.subnet || "";
     if (!previous.length) {
