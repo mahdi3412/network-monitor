@@ -324,13 +324,6 @@ async function describeHost(
   if (cfg.profile === "full") {
     services = await tcpProbe(ip);
     diagnostics.tcpServices = services.length ? "success" : "none";
-    if (!hostname) {
-      const snmp = await getSnmpIdentity(ip);
-      hostname = snmp.hostname;
-      diagnostics.snmp = snmp.status;
-      if (snmp.status === "success") services.push("SNMP");
-      if (hostname) method += "+snmp";
-    }
   }
 
   const dhcpLease = dhcpByIp.get(ip);
@@ -355,6 +348,22 @@ async function describeHost(
 
   const directory = directoryByIp.get(ip);
   const vendor = lookupMacVendor(mac);
+  if (cfg.profile === "full") {
+    const snmpCandidate = !hostname || /cisco|juniper|aruba|hewlett|ubiquiti|fortinet|palo alto|tp-link|mikrotik|netgear|d-link/i.test(vendor) || /switch|router|gateway|firewall|forti|palo|access[-_ ]?point|(^|[-_.])ap([-_.]|$)/i.test(hostname);
+    if (snmpCandidate && process.env.NETWORK_SNMP_COMMUNITY) {
+      const snmp = await getSnmpIdentity(ip);
+      diagnostics.snmp = snmp.status;
+      if (snmp.status === "success") {
+        if (!hostname) hostname = snmp.hostname;
+        services.push("SNMP");
+        method += "+snmp";
+      }
+    } else {
+      diagnostics.snmp = process.env.NETWORK_SNMP_COMMUNITY ? "skipped" : "disabled";
+    }
+  } else {
+    diagnostics.snmp = "skipped";
+  }
   const classification = classifyDevice({
     method, hostname, mac, vendor, services, gateway: gatewayIps.has(ip),
     directoryOperatingSystem: directory?.operatingSystem,
