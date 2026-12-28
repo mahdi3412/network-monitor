@@ -450,7 +450,7 @@ async function walkFdbTable(ip: string, community: string, base: number[], vlanI
       if (macParts.length !== 6 || macParts.some((part) => part < 0 || part > 255)) continue;
       const mac = macParts.map((part) => part.toString(16).padStart(2, "0")).join(":");
       const first = macParts[0];
-      if ((first & 3) !== 0 || /^00:00:00:00:00:00$/.test(mac)) continue;
+      if ((first & 1) !== 0 || /^00:00:00:00:00:00$/.test(mac)) continue;
       const port = decodeSnmpInteger(binding.value);
       if (port <= 0 || port > 65535) continue;
       const vlanId = vlanIndexed ? suffix[suffix.length - 7] : null;
