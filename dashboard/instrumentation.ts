@@ -30,7 +30,6 @@ export async function register(): Promise<void> {
     );
   }
 
-  const { getEffectiveScanConfig } = await import("./lib/scan-settings");
   const port = Number(process.env.PORT || 3000);
 
   // این هدرها برای عبور درخواست‌های داخلی از middleware احراز هویت لازم‌اند.
@@ -50,15 +49,23 @@ export async function register(): Promise<void> {
   let lastIntervalSeconds = 0;
   const triggerScan = async (): Promise<void> => {
     try {
-      const scan = await getEffectiveScanConfig();
+      const settingsResponse = await fetch(
+        `http://127.0.0.1:${port}/api/scan-settings`,
+        { headers: adminHeaders, cache: "no-store" }
+      );
+      if (!settingsResponse.ok) throw new Error(`settings HTTP ${settingsResponse.status}`);
+      const settingsData = await settingsResponse.json() as { settings?: { enabled?: boolean; intervalSeconds?: number } };
+      const scan = settingsData.settings;
+      if (!scan) throw new Error("scan settings response is empty");
       if (!scan.enabled) {
         nextScanAt = Date.now() + 30_000;
-        lastIntervalSeconds = scan.intervalSeconds;
+        lastIntervalSeconds = Number(scan.intervalSeconds || 900);
       } else {
-        if (lastIntervalSeconds && lastIntervalSeconds !== scan.intervalSeconds) {
-          nextScanAt = Math.min(nextScanAt, Date.now() + scan.intervalSeconds * 1000);
+        const intervalSeconds = Math.max(300, Number(scan.intervalSeconds || 900));
+        if (lastIntervalSeconds && lastIntervalSeconds !== intervalSeconds) {
+          nextScanAt = Math.min(nextScanAt, Date.now() + intervalSeconds * 1000);
         }
-        lastIntervalSeconds = scan.intervalSeconds;
+        lastIntervalSeconds = intervalSeconds;
         if (Date.now() >= nextScanAt) {
           const response = await fetch(
             `http://127.0.0.1:${port}/api/network-scan`,
@@ -68,7 +75,7 @@ export async function register(): Promise<void> {
             console.error(`[network-monitor] Automatic network scan failed: HTTP ${response.status}`);
             nextScanAt = Date.now() + 30_000;
           } else {
-            nextScanAt = Date.now() + scan.intervalSeconds * 1000;
+            nextScanAt = Date.now() + intervalSeconds * 1000;
           }
         }
       }
