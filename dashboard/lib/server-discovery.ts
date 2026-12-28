@@ -349,7 +349,7 @@ async function describeHost(
   const directory = directoryByIp.get(ip);
   const vendor = lookupMacVendor(mac);
   if (cfg.profile === "full") {
-    const snmpCandidate = !hostname || /cisco|juniper|aruba|hewlett|ubiquiti|fortinet|palo alto|tp-link|mikrotik|netgear|d-link/i.test(vendor) || /switch|router|gateway|firewall|forti|palo|access[-_ ]?point|(^|[-_.])ap([-_.]|$)/i.test(hostname);
+    const snmpCandidate = !hostname || /cisco|juniper|aruba|hewlett|ubiquiti|fortinet|palo alto|tp-link|mikrotik|netgear|d-link/i.test(vendor) || /switch|router|gateway|firewall|forti|palo|access[-_ ]?point|(^|[-_.])ap([-_.]|$)|(^|[-_.])sw\\d/i.test(hostname);
     if (snmpCandidate && process.env.NETWORK_SNMP_COMMUNITY) {
       const snmp = await getSnmpIdentity(ip);
       diagnostics.snmp = snmp.status;
