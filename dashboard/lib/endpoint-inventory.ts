@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 export const cleanText = (value: unknown, max = 300): string | null => {
-  const text = String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+  const text = String(value ?? "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, max);
   return text || null;
 };
 
@@ -13,6 +13,12 @@ const safeJson = (value: unknown, max = 16_384) => {
     return "{}";
   }
 };
+
+export function normalizeCollectedAt(value: unknown, now = Date.now()) {
+  const parsed = value ? new Date(String(value)).getTime() : NaN;
+  // Agent clocks can be ahead; future timestamps must not make stale inventory look fresh.
+  return new Date(Number.isFinite(parsed) ? Math.min(parsed, now) : now).toISOString();
+}
 
 export function validAgentKey(supplied: string, storedHash: string) {
   if (!/^[a-f0-9]{48,128}$/i.test(supplied) || !/^[a-f0-9]{64}$/i.test(storedHash || "")) return false;
