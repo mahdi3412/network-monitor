@@ -25,7 +25,7 @@ const navigation = [
   { section: "مدیریت", items: [
     { label: "کاربران و Active Directory", href: "/?view=network#directory", icon: "◎", enabled: true },
     { label: "گزارش‌ها", href: "#", icon: "▥", enabled: false },
-    { label: "تنظیمات", href: "#", icon: "⚙", enabled: false }
+    { label: "تنظیمات", href: "/settings", icon: "⚙", enabled: true }
   ]}
 ];
 

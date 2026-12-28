@@ -30,8 +30,6 @@ export async function register(): Promise<void> {
     );
   }
 
-  const { scanConfig } = await import("./lib/scan-config");
-  const scan = scanConfig();
   const port = Number(process.env.PORT || 3000);
 
   // این هدرها برای عبور درخواست‌های داخلی از middleware احراز هویت لازم‌اند.
@@ -46,43 +44,51 @@ export async function register(): Promise<void> {
         }
       : {};
 
-  // اسکن خودکار فقط در صورت فعال بودن صریح تنظیمات اجرا می‌شود.
-  if (scan.enabled) {
-    console.log("[network-monitor] Automatic network scan is ON");
-
-    const triggerScan = async (): Promise<void> => {
-      try {
-        const response = await fetch(
-          `http://127.0.0.1:${port}/api/network-scan`,
-          {
-            method: "POST",
-            headers: adminHeaders,
-            cache: "no-store"
-          }
-        );
-
-        if (!response.ok) {
-          console.error(
-            `[network-monitor] Automatic network scan failed: HTTP ${response.status}`
-          );
+  // زمان‌بند هر ۳۰ ثانیه تنظیمات پایدار را بررسی می‌کند؛ تغییر فعال/غیرفعال بدون restart اعمال می‌شود.
+  let nextScanAt = Date.now() + 60_000;
+  let lastIntervalSeconds = 0;
+  const triggerScan = async (): Promise<void> => {
+    try {
+      const settingsResponse = await fetch(
+        `http://127.0.0.1:${port}/api/scan-settings`,
+        { headers: adminHeaders, cache: "no-store" }
+      );
+      if (!settingsResponse.ok) throw new Error(`settings HTTP ${settingsResponse.status}`);
+      const settingsData = await settingsResponse.json() as { settings?: { enabled?: boolean; intervalSeconds?: number } };
+      const scan = settingsData.settings;
+      if (!scan) throw new Error("scan settings response is empty");
+      if (!scan.enabled) {
+        nextScanAt = Date.now() + 30_000;
+        lastIntervalSeconds = Number(scan.intervalSeconds || 900);
+      } else {
+        const intervalSeconds = Math.max(300, Number(scan.intervalSeconds || 900));
+        if (lastIntervalSeconds && lastIntervalSeconds !== intervalSeconds) {
+          nextScanAt = Math.min(nextScanAt, Date.now() + intervalSeconds * 1000);
         }
-      } catch (error) {
-        console.error(
-          "[network-monitor] Automatic network scan trigger failed:",
-          error
-        );
-      } finally {
-        setTimeout(triggerScan, scan.intervalSeconds * 1000);
+        lastIntervalSeconds = intervalSeconds;
+        if (Date.now() >= nextScanAt) {
+          const response = await fetch(
+            `http://127.0.0.1:${port}/api/network-scan`,
+            { method: "POST", headers: adminHeaders, cache: "no-store" }
+          );
+          if (!response.ok) {
+            console.error(`[network-monitor] Automatic network scan failed: HTTP ${response.status}`);
+            nextScanAt = Date.now() + 30_000;
+          } else {
+            nextScanAt = Date.now() + intervalSeconds * 1000;
+          }
+        }
       }
-    };
+    } catch (error) {
+      console.error("[network-monitor] Automatic network scan scheduler failed:", error);
+      nextScanAt = Date.now() + 30_000;
+    } finally {
+      setTimeout(triggerScan, 30_000);
+    }
+  };
 
-    // اولین اسکن یک دقیقه پس از بالا آمدن سرور.
-    setTimeout(triggerScan, 60_000);
-  } else {
-    console.log(
-      "[network-monitor] Automatic network scan is OFF (set NETWORK_SCAN_ENABLED=true to enable). Manual scans still work."
-    );
-  }
+  console.log("[network-monitor] Scan scheduler started; persisted settings are checked every 30 seconds.");
+  setTimeout(triggerScan, 60_000);
 
   // همگام‌سازی دوره‌ای کاربران و در صورت درخواست، کامپیوترهای Active Directory.
   if (isTrue(process.env.AD_ENABLED)) {

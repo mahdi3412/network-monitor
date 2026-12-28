@@ -5,9 +5,10 @@ import dns from "node:dns/promises";
 import { all, initDb, run, runWithId } from "./db";
 import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./network-ranges";
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
-import { cidrInfo, intToIp, planRanges, scanConfig, type ScanConfig, type ScanPlan } from "./scan-config";
+import { cidrInfo, intToIp, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
 import { mergeProbeResultsWithArp } from "./discovery-utils";
+import { getEffectiveScanConfig } from "./scan-settings";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
 //  - passive: فقط جدول ARP و DNS (هیچ بسته‌ای به میزبان‌ها فرستاده نمی‌شود)
@@ -314,7 +315,7 @@ async function buildPlan(cfg: ScanConfig): Promise<ScanPlan> {
 export async function planServerScan(): Promise<ScanPlan> {
   if (planCache && Date.now() - planCache.at < 30_000) return planCache.plan;
   await initDb();
-  const plan = await buildPlan(scanConfig());
+  const plan = await buildPlan(await getEffectiveScanConfig());
   planCache = { at: Date.now(), plan };
   return plan;
 }
@@ -457,7 +458,7 @@ export async function scanServerNetworks() {
 
   try {
     await initDb();
-    const cfg = scanConfig();
+    const cfg = await getEffectiveScanConfig();
     const plan = await buildPlan(cfg);
     state.progress = {
       ...emptyProgress(), phase: "scanning", totalRanges: plan.ranges.length,

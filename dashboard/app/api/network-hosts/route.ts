@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { all, initDb, run } from "../../../lib/db";
 import { computerDnsCache } from "../../../lib/computer-dns-cache";
 import { normalizeHostname, shortHostname } from "../../../lib/hostname";
-import { scanConfig } from "../../../lib/scan-config";
+import { getEffectiveScanConfig } from "../../../lib/scan-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -214,7 +214,7 @@ export async function GET() {
   }
 
   // با اسکن ۱۵ دقیقه‌ای، آستانه ثابت ۱۰ دقیقه همه میزبان‌ها را «آفلاین» نشان می‌داد؛ آستانه‌ها از فاصله اسکن ساخته می‌شوند
-  const scanMs = scanConfig().intervalSeconds * 1000;
+  const scanMs = (await getEffectiveScanConfig()).intervalSeconds * 1000;
   const onlineMs = Math.max(10 * 60 * 1000, scanMs * 2);
   const recentMs = Math.max(30 * 60 * 1000, scanMs * 4);
 

@@ -165,6 +165,11 @@ export function initDb(): Promise<void> {
     created_at TEXT NOT NULL,
     acknowledged_at TEXT
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key TEXT PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
 
   await rawRun(`CREATE TABLE IF NOT EXISTS directory_computers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
