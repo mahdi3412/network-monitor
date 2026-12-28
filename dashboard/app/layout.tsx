@@ -20,7 +20,7 @@ const navigation = [
     { label: "موجودی سخت‌افزار", href: "/clients", icon: "▥", enabled: true },
     { label: "تجهیزات جانبی", href: "/clients", icon: "⌨", enabled: true },
     { label: "دستگاه‌های بدون Agent", href: "/inventory/unmanaged", icon: "⌁", enabled: true },
-    { label: "سرورها و سرویس‌ها", href: "#", icon: "▦", enabled: false }
+    { label: "سرورها و سرویس‌ها", href: "/services", icon: "▦", enabled: true }
   ]},
   { section: "مدیریت", items: [
     { label: "کاربران و Active Directory", href: "/?view=network#directory", icon: "◎", enabled: true },
