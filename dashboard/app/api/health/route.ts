@@ -55,6 +55,31 @@ export async function GET() {
       else if (ad.last_sync < staleBefore) warnings.push("همگام‌سازی کاربران AD قدیمی است");
     }
 
+    // Inventory freshness is monitored independently from heartbeat connectivity.
+    // Hardware is collected every 6h (12h tolerance); software every 24h (48h tolerance).
+    const hardwareCutoff = new Date(now - 12 * 60 * 60 * 1000).toISOString();
+    const softwareCutoff = new Date(now - 48 * 60 * 60 * 1000).toISOString();
+    const inventory = (await all<any>(
+      `SELECT
+        COUNT(*) AS online_agents,
+        SUM(CASE WHEN h.collected_at >= ? THEN 1 ELSE 0 END) AS hardware_fresh,
+        SUM(CASE WHEN s.collected_at >= ? THEN 1 ELSE 0 END) AS software_fresh,
+        MAX(h.collected_at) AS hardware_last_sync,
+        MAX(s.collected_at) AS software_last_sync
+      FROM clients c
+      LEFT JOIN endpoint_inventory_syncs h ON h.agent_id=c.agent_id AND h.inventory_type='hardware'
+      LEFT JOIN endpoint_inventory_syncs s ON s.agent_id=c.agent_id AND s.inventory_type='software'
+      WHERE c.last_seen >= ?`,
+      [hardwareCutoff, softwareCutoff, cutoffs.online]
+    ))[0];
+    const onlineAgents = Number(inventory?.online_agents || 0);
+    const hardwareFresh = Number(inventory?.hardware_fresh || 0);
+    const softwareFresh = Number(inventory?.software_fresh || 0);
+    const hardwareStale = Math.max(0, onlineAgents - hardwareFresh);
+    const softwareStale = Math.max(0, onlineAgents - softwareFresh);
+    if (hardwareStale > 0) warnings.push(`${hardwareStale} کلاینت آنلاین موجودی سخت‌افزار تازه ندارند`);
+    if (softwareStale > 0) warnings.push(`${softwareStale} کلاینت آنلاین موجودی نرم‌افزار تازه ندارند`);
+
     const dbFile = path.join(process.cwd(), "data", "network-monitor.db");
 
     return NextResponse.json(
@@ -68,6 +93,15 @@ export async function GET() {
           ? { startedAt: scan.started_at, finishedAt: scan.finished_at, status: scan.status, discoveredHosts: scan.discovered_hosts }
           : null,
         ad: { enabled: adEnabled, users: Number(ad?.n || 0), lastSync: ad?.last_sync || null },
+        inventory: {
+          onlineAgents,
+          hardwareFresh,
+          hardwareStale,
+          hardwareLastSync: inventory?.hardware_last_sync || null,
+          softwareFresh,
+          softwareStale,
+          softwareLastSync: inventory?.software_last_sync || null
+        },
         databaseBytes: fileSize(dbFile) + fileSize(dbFile + "-wal")
       },
       { headers: { "Cache-Control": "no-store" } }
