@@ -42,6 +42,12 @@ test("device signatures cover cameras, phones, NAS and network equipment", () =>
   assert.equal(classifyDevice({ hostname: "edge-firewall" }).deviceType, "firewall");
 });
 
+test("NetBIOS identity contributes moderate workstation confidence", () => {
+  const result = classifyDevice({ method: "icmp+netbios", hostname: "PC-01" });
+  assert.equal(result.deviceType, "workstation");
+  assert.equal(result.confidence, 0.62);
+});
+
 test("gateway and Active Directory OS evidence outrank generic port signatures", () => {
   assert.equal(classifyDevice({ gateway: true, services: ["SMB"] }).deviceType, "router");
   const server = classifyDevice({ directoryOperatingSystem: "Windows Server 2022", services: ["RDP"] });
