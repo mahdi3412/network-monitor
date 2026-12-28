@@ -154,10 +154,13 @@ export default function ScanPage() {
 
       <section className="scan-engine-card">
         <div className="scan-engine-heading"><div><h2>Network Enumeration</h2><p className="muted">کارت‌های شبکه، IPv4/IPv6، Gateway و همسایه‌های LLDP در میزبان Dashboard.</p></div></div>
-        <div className="scan-enum-summary"><span>Interface: {enumeration?.interfaces.length||0}</span><span>Gateway: {enumeration?.ipv4.defaultGateways.length||0}</span><span>IPv6 Neighbor: {enumeration?.ipv6.neighbors.length||0}</span><span>LLDP Neighbor: {enumeration?.lldp.neighbors.length||0}</span></div>
+        <div className="scan-enum-summary"><span>Interface: {enumeration?.interfaces.length||0}</span><span>Gateway: {enumeration?.ipv4.defaultGateways.length||0}</span><span>IPv6 Neighbor: {enumeration?.ipv6.neighbors.length||0}</span><span>LLDP Neighbor: {enumeration?.lldp.neighbors.length||0}</span><span>DHCP Lease: {enumeration?.dhcp.leases.length||0}</span></div>
         <div className="table-wrap"><table className="table"><thead><tr><th>Interface</th><th>IP</th><th>Family</th><th>MAC</th></tr></thead><tbody>{(enumeration?.interfaces||[]).map((item,index)=><tr key={item.name+item.address+index}><td>{item.name}</td><td dir="ltr">{item.address}</td><td>{item.family}</td><td dir="ltr">{item.mac}</td></tr>)}</tbody></table></div>
         {!!enumeration?.ipv4.defaultGateways.length&&<p>Default Gateway: <b dir="ltr">{enumeration.ipv4.defaultGateways.join("، ")}</b></p>}
         {!!enumeration?.lldp.neighbors.length&&<p>LLDP: {enumeration.lldp.neighbors.map(item=>item.systemName||item.chassisId).join("، ")}</p>}
+        {!!enumeration?.dhcp.leases.length&&<div className="table-wrap"><table className="table"><thead><tr><th>DHCP IP</th><th>Hostname</th><th>MAC</th><th>Lease State</th></tr></thead><tbody>{enumeration.dhcp.leases.map(item=><tr key={item.ip}><td dir="ltr">{item.ip}</td><td>{item.hostname||"—"}</td><td dir="ltr">{item.mac||"—"}</td><td>{item.state||"—"}</td></tr>)}</tbody></table></div>}
+        {enumeration?.dhcp.status==="disabled"&&<p className="settings-help">DHCP Lease غیرفعال است؛ در صورت نیاز متغیرهای NETWORK_DHCP_SERVER و NETWORK_DHCP_SCOPE را روی سرور تنظیم کنید.</p>}
+        {enumeration?.dhcp.status==="error"&&<p className="settings-help">خواندن DHCP Lease ناموفق بود؛ مجوز حساب سرویس و نصب ماژول DhcpServer را بررسی کنید.</p>}
         {!!enumeration?.limitations.map(item=><p className="settings-help" key={item}>{item}</p>)}
       </section>
 
