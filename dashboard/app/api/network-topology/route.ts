@@ -46,7 +46,7 @@ function deviceLabel(type: string, hostname: string | null, ip: string) {
 
 export async function GET() {
   await initDb();
-  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors] = await Promise.all([
+  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors, fdbRows] = await Promise.all([
     all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,identity_diagnostics,services,method,last_seen,reachable,missed_scans
       FROM network_hosts ORDER BY last_seen DESC`),
     all<any>("SELECT agent_id,ip,mac,hostname,os,os_version,last_seen FROM clients ORDER BY last_seen DESC"),
@@ -54,7 +54,8 @@ export async function GET() {
     detectServerRanges(),
     detectDefaultGatewayIps(),
     getEffectiveScanConfig(),
-    getLldpNeighbors()
+    getLldpNeighbors(),
+    all<any>("SELECT switch_ip,switch_hostname,switch_mac,endpoint_mac,bridge_port,vlan_id,source,observed_at FROM network_switch_fdb WHERE run_id=(SELECT id FROM network_scan_runs WHERE status='success' ORDER BY id DESC LIMIT 1)")
   ]);
 
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
