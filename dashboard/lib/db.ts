@@ -177,6 +177,44 @@ export function initDb(): Promise<void> {
     UNIQUE(agent_id, ip)
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_switches (
+    switch_ip TEXT PRIMARY KEY,
+    sys_name TEXT NOT NULL DEFAULT '',
+    sys_descr TEXT NOT NULL DEFAULT '',
+    sys_object_id TEXT NOT NULL DEFAULT '',
+    vendor TEXT NOT NULL DEFAULT '',
+    last_seen TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '{}'
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_switch_ports (
+    switch_ip TEXT NOT NULL,
+    mac TEXT NOT NULL,
+    bridge_port INTEGER NOT NULL,
+    if_index INTEGER,
+    port_name TEXT NOT NULL DEFAULT '',
+    vlan_id INTEGER NOT NULL DEFAULT 0,
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY(switch_ip, vlan_id, mac)
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_vlans (
+    switch_ip TEXT NOT NULL,
+    vlan_id INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY(switch_ip, vlan_id)
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_switch_neighbors (
+    switch_ip TEXT NOT NULL,
+    local_port TEXT NOT NULL DEFAULT '',
+    protocol TEXT NOT NULL,
+    remote_chassis_id TEXT NOT NULL DEFAULT '',
+    remote_system_name TEXT NOT NULL DEFAULT '',
+    remote_port_id TEXT NOT NULL DEFAULT '',
+    remote_port_description TEXT NOT NULL DEFAULT '',
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY(switch_ip, local_port, protocol, remote_chassis_id, remote_system_name)
+  )`);
+
   await rawRun(`CREATE TABLE IF NOT EXISTS network_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_type TEXT NOT NULL,
@@ -358,6 +396,9 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_mac ON network_hosts(mac)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_identity_key ON network_hosts(identity_key)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_ports_mac ON network_switch_ports(mac)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_ports_switch ON network_switch_ports(switch_ip,vlan_id)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_neighbors_name ON network_switch_neighbors(remote_system_name)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_ranges_last_seen ON network_ranges(last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username ON directory_users(username)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_computers_dns ON directory_computers(dns_host_name)");
