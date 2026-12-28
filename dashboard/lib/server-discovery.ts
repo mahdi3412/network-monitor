@@ -547,7 +547,7 @@ async function scanRange(
   return { found, partial: false, errors };
 }
 
-async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string) {
+async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string, activeDhcpIps: Set<string> = new Set()) {
   // Passive mode only reads the ARP cache; absence there is not evidence that a host is offline.
   if (cfg.profile === "passive") return;
   const recentMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
@@ -558,6 +558,7 @@ async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt:
   );
   const now = new Date().toISOString();
   for (const host of missed) {
+    if (activeDhcpIps.has(host.ip)) continue;
     const nextMisses = Number(host.missed_scans || 0) + 1;
     await run(
       "UPDATE network_hosts SET missed_scans=? WHERE agent_id=? AND ip=? AND last_seen=?",
