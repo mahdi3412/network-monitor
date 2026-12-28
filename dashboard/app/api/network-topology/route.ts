@@ -132,7 +132,7 @@ export async function GET() {
       id, kind: type, label: deviceLabel(type, primary.hostname || agentClient?.hostname || null, primary.ip || agentClient?.ip || ""),
       ip: primary.ip || agentClient?.ip, ips: allIps, mac: mac || agentClient?.mac || undefined, subnet: primary.subnet || undefined,
       vendor: primary.device_vendor || undefined,
-      confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), matchingClients.length ? 0.98 : 0),
+      confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), Number(agentClassification?.confidence || 0)),
       status, services, agentManaged, lastSeen, evidence, diagnostics
     });
     for (const item of group) if (item.agent_id !== "__server__") representedAgentIds.add(item.agent_id);
@@ -182,12 +182,16 @@ export async function GET() {
     const id = "agent:" + client.agent_id;
     const ip = String(client.ip);
     const mac = String(client.mac || "");
+    const classification = classifyDevice({
+      hostname: String(client.hostname || ""), mac,
+      directoryOperatingSystem: String(client.os || "")
+    });
     nodes.push({
-      id, kind: /server/i.test(String(client.os || "")) ? "windows_server" : "workstation",
+      id, kind: classification.deviceType,
       label: String(client.hostname || ip), ip, mac: mac || undefined,
-      confidence: 0.98, status: faStatus(client.last_seen, 1, onlineMs, recentMs),
+      confidence: classification.confidence, status: faStatus(client.last_seen, 1, onlineMs, recentMs),
       agentManaged: true, lastSeen: client.last_seen,
-      evidence: ["authenticated-agent-heartbeat", client.os || "", client.os_version || ""].filter(Boolean),
+      evidence: ["authenticated-agent-heartbeat", client.os || "", client.os_version || "", ...classification.evidence].filter(Boolean),
       diagnostics: { agentHeartbeat: "success", networkDiscovery: "not-yet-correlated" }
     });
   }
