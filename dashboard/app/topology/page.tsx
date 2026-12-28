@@ -7,7 +7,7 @@ type Node = {
   subnet?: string; vendor?: string; confidence: number; status?: string;
   services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
-type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean };
+type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean; vlanId?: number | null };
 type Topology = {
   generatedAt: string; nodes: Node[]; edges: Edge[];
   summary: { devices: number; subnets: number; gateways: number; agentManaged: number };
@@ -149,7 +149,7 @@ export default function TopologyPage() {
                 const source = positioned.nodes.find((node) => node.id === edge.source);
                 const target = positioned.nodes.find((node) => node.id === edge.target);
                 if (!source || !target) return null;
-                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "direct LLDP adjacency" : "logical relationship"} · confidence {Math.round(edge.confidence * 100)}%</title></g>;
+                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "direct link evidence" : "logical relationship"}{edge.vlanId ? " · VLAN " + edge.vlanId : ""} · confidence {Math.round(edge.confidence * 100)}%</title></g>;
               })}
               {positioned.nodes.map((node) => {
                 const isSubnet = node.kind === "subnet";
