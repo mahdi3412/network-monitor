@@ -83,7 +83,7 @@ export function classifyDevice(evidence: DeviceEvidence): DeviceClassification {
   if (evidence.gateway) return score("router", 0.98, "default-gateway");
   if (/firewall|fortigate|paloalto|sonicwall|checkpoint/.test(hostname) || /firewall/.test(description)) return score("firewall", 0.86, "firewall-hostname-or-description");
   if (/access[-_ ]?point|(^|[-_.])ap([-_.]|$)/.test(hostname)) return score("access_point", 0.82, "access-point-hostname");
-  if (/switch|sw[-_]|(^|[-_.])sw\\d/.test(hostname)) return score("switch", 0.8, "switch-hostname");
+  if (/switch|sw[-_]|(^|[-_.])sw\d/.test(hostname)) return score("switch", 0.8, "switch-hostname");
   if (/windows server/.test(os)) return score("windows_server", 0.98, "active-directory-os");
   if (/windows/.test(os)) return score("workstation", 0.92, "active-directory-os");
   if (/linux|ubuntu|debian|red hat|centos|suse/.test(os)) return score("linux_server", 0.9, "active-directory-os");
