@@ -427,6 +427,13 @@ export default function Home() {
           </div>
           <span className="muted">آخرین بررسی: {faDate(health?.time)}</span>
         </div>
+        {health?.clients && (
+          <div className="grid">
+            <div><span className="muted">کلاینت‌های ثبت‌شده</span><div className="stat">{health.clients.total}</div></div>
+            <div><span className="muted">کلاینت آنلاین</span><div className="stat">{health.clients.online}</div></div>
+            <div><span className="muted">آخرین Heartbeat</span><div>{faDate(health.clients.lastHeartbeat)}</div></div>
+          </div>
+        )}
         {health?.inventory && (
           <div className="grid">
             <div><span className="muted">Agent آنلاین</span><div className="stat">{health.inventory.onlineAgents}</div></div>
