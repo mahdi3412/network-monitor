@@ -33,11 +33,17 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(id) || id <= 0 || action !== "acknowledge") {
       return json({ ok: false, error: "درخواست نامعتبر است." }, 400);
     }
-    const result = await run(
+    const existing = await all<{ acknowledged_at: string | null }>(
+      "SELECT acknowledged_at FROM network_events WHERE id=? LIMIT 1",
+      [id]
+    );
+    if (!existing.length) return json({ ok: false, error: "رخداد پیدا نشد." }, 404);
+    if (existing[0].acknowledged_at) return json({ ok: true, changed: false });
+    await run(
       "UPDATE network_events SET acknowledged_at=? WHERE id=? AND acknowledged_at IS NULL",
       [new Date().toISOString(), id]
     );
-    return json({ ok: true, changed: Number((result as any)?.changes || 0) });
+    return json({ ok: true, changed: true });
   } catch {
     return json({ ok: false, error: "ثبت وضعیت رخداد ناموفق بود." }, 500);
   }
