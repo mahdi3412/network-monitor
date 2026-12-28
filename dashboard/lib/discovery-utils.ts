@@ -1,7 +1,7 @@
 export type ProbeResult = { ip: string; latencyMs: number | null };
 
 export type DeviceEvidence = {
-  method: string;
+  method?: string;
   hostname?: string;
   mac?: string;
   vendor?: string;
