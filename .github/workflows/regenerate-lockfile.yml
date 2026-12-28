@@ -1,0 +1,36 @@
+name: Regenerate dependency lockfile
+
+on:
+  push:
+    branches:
+      - security/dependency-upgrade-lockfile
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: security/dependency-upgrade-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Generate root and agent npm lockfiles
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm --prefix client install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit generated lockfiles
+        run: |
+          if git diff --quiet -- package-lock.json client/package-lock.json; then
+            echo "Lockfiles already match package manifests"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json client/package-lock.json
+          git commit -m "chore: regenerate npm lockfiles"
+          git push
