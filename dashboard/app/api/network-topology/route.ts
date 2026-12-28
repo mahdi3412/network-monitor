@@ -165,13 +165,13 @@ export async function GET() {
       nodes.push({
         id, kind: "switch", label: neighbor.systemName || stable,
         confidence: 0.95, evidence: ["lldp-direct-neighbor", "interface:" + neighbor.interfaceName, "port:" + neighbor.portId],
-        diagnostics: { lldp: "success" }
+        diagnostics: { [neighbor.protocol.toLowerCase()]: "success" }
       });
     }
     edges.push({
       id: "lldp-edge:" + id, source: "server:central", target: id,
-      relation: "lldp-adjacency", confidence: 0.95,
-      evidence: ["lldpcli-neighbor-advertisement", neighbor.interfaceName, neighbor.portId].filter(Boolean),
+      relation: /cdp/i.test(neighbor.protocol) ? "cdp-adjacency" : "lldp-adjacency", confidence: 0.95,
+      evidence: [neighbor.protocol + "-neighbor-advertisement", neighbor.interfaceName, neighbor.portId].filter(Boolean),
       physical: true
     });
   }
