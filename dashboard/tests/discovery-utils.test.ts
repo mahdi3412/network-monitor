@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp } from "../lib/discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeHostIdentity, mergeProbeResultsWithArp, parseServiceBanner } from "../lib/discovery-utils";
 
 test("ARP fallback includes probed hosts that block ICMP without including unrelated cached neighbours", () => {
   const results = [
@@ -81,7 +81,6 @@ test("locally administered and multicast MACs are not used as stable device iden
 });
 
 test("service banner parsing extracts SSH and HTTP product versions without assuming unknown banners", () => {
-  const { parseServiceBanner } = require("../lib/discovery-utils") as typeof import("../lib/discovery-utils");
   const ssh = parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3");
   assert.equal(ssh.product, "OpenSSH");
   assert.equal(ssh.version, "9.6p1");
