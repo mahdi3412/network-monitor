@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 export const cleanText = (value: unknown, max = 300): string | null => {
-  const text = String(value ?? "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, max);
+  const text = String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
   return text || null;
 };
 
