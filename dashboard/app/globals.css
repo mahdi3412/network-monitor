@@ -454,3 +454,10 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .scan-enum-summary span{padding:6px 9px;border-radius:7px;background:var(--surface-2);color:var(--muted);font-size:10px}
 @media(max-width:900px){.scan-engine-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.scan-engine-card{padding:11px}.scan-method-list{grid-template-columns:1fr}.scan-profile-select,.scan-target-controls{align-items:stretch;flex-direction:column}.scan-profile-select label,.scan-target-controls label{width:100%}.scan-profile-select select,.scan-target-controls select,.scan-target-controls input{width:100%}.scan-change-row{grid-template-columns:1fr;gap:4px}.scan-change-row small{text-align:right}}
+
+.topology-unmapped-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.topology-unmapped-item{display:grid;gap:5px;min-width:0;text-align:right;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);cursor:pointer}
+.topology-unmapped-item b{font-size:10px;overflow-wrap:anywhere}
+.topology-unmapped-item span,.topology-unmapped-item small{font-size:9px;color:var(--muted)}
+@media(max-width:850px){.topology-unmapped-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.topology-unmapped-list{grid-template-columns:1fr}}
