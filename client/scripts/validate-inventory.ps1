@@ -69,9 +69,9 @@ function Get-Process { param($Name,$ErrorAction) return @() }
 function Stop-Process { param([switch]$Force) }
 function Start-Sleep { param($Seconds) }
 function New-ScheduledTaskAction { param($Execute) return [pscustomobject]@{ Execute=$Execute } }
-function New-ScheduledTaskTrigger { param($AtLogOn) return [pscustomobject]@{ AtLogOn=$true } }
+function New-ScheduledTaskTrigger { param([switch]$AtLogOn) return [pscustomobject]@{ AtLogOn=$AtLogOn.IsPresent } }
 function New-ScheduledTaskPrincipal { param($GroupId,$RunLevel) return [pscustomobject]@{ GroupId=$GroupId; RunLevel=$RunLevel } }
-function New-ScheduledTaskSettingsSet { param($AllowStartIfOnBatteries,$DontStopIfGoingOnBatteries,$ExecutionTimeLimit,$MultipleInstances,$RestartCount,$RestartInterval) return [pscustomobject]@{} }
+function New-ScheduledTaskSettingsSet { param([switch]$AllowStartIfOnBatteries,[switch]$DontStopIfGoingOnBatteries,$ExecutionTimeLimit,$MultipleInstances,$RestartCount,$RestartInterval) return [pscustomobject]@{} }
 function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$Principal,$Settings,[switch]$Force) $script:RegisteredTaskCount++ }
 function Unregister-ScheduledTask { param($TaskName,$Confirm,$ErrorAction) }
 
