@@ -184,7 +184,7 @@ async function readServiceBanner(ip: string, port: number, request = ""): Promis
       finished = true;
       clearTimeout(timer);
       socket.destroy();
-      resolve(buffer.toString("utf8").replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g, "").slice(0, 512));
+      resolve(buffer.toString("utf8").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").slice(0, 512));
     };
     const timer = setTimeout(finish, 1200);
     socket.setTimeout(1200);
@@ -192,7 +192,7 @@ async function readServiceBanner(ip: string, port: number, request = ""): Promis
     socket.on("data", (chunk) => {
       buffer = Buffer.concat([buffer, chunk]).subarray(0, 512);
       const text = buffer.toString("utf8");
-      if ((!request && text.includes("\\n")) || (request && (text.includes("\\r\\n\\r\\n") || text.includes("\\n\\n"))) || buffer.length >= 512) finish();
+      if ((!request && text.includes("\n")) || (request && (text.includes("\r\n\r\n") || text.includes("\n\n"))) || buffer.length >= 512) finish();
     });
     socket.once("timeout", finish);
     socket.once("error", finish);
@@ -204,9 +204,9 @@ async function readServiceBanner(ip: string, port: number, request = ""): Promis
 async function probeServiceDetails(ip: string, services: string[]): Promise<ServiceVersionEvidence[]> {
   const probes = [
     { name: "SSH", port: 22, request: "" },
-    { name: "HTTP", port: 80, request: `HEAD / HTTP/1.0\\r\\nHost: ${ip}\\r\\nConnection: close\\r\\n\\r\\n` },
-    { name: "IPP", port: 631, request: `HEAD / HTTP/1.0\\r\\nHost: ${ip}\\r\\nConnection: close\\r\\n\\r\\n` },
-    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\\r\\nCSeq: 1\\r\\n\\r\\n" }
+    { name: "HTTP", port: 80, request: `HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n` },
+    { name: "IPP", port: 631, request: `HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n` },
+    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n" }
   ].filter((probe) => services.includes(probe.name));
   return mapInBatches(probes, 2, 0, async (probe) => {
     const banner = await readServiceBanner(ip, probe.port, probe.request);
