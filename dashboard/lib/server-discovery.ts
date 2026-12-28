@@ -445,7 +445,7 @@ async function scanRange(
       const previousMac = stableMacIdentity(previous[0]?.mac || "");
       const currentMac = stableMacIdentity(host.mac || "");
       const previousIpForMac = currentMac.length === 12
-        ? await all<{ ip: string; last_seen: string }>("SELECT ip,last_seen FROM network_hosts WHERE agent_id=? AND mac=? AND ip<>? ORDER BY last_seen DESC LIMIT 1", [SERVER_ID, host.mac, host.ip])
+        ? await all<{ ip: string; last_seen: string }>("SELECT ip,last_seen FROM network_hosts WHERE agent_id=? AND lower(replace(replace(mac,':',''),'-',''))=? AND ip<>? ORDER BY last_seen DESC LIMIT 1", [SERVER_ID, currentMac, host.ip])
         : [];
       if (previousIpForMac.length) {
         await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
