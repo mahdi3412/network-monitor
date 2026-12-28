@@ -636,12 +636,13 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
 
     // Multicast probes are one-shot and disabled in Passive; IPv6 neighbor cache is read-only in every profile.
     if (!expired()) {
+      const allowLocalDiscovery = !options.subnet;
       const [mdnsRecords, ssdpRecords, neighborTable] = await Promise.all([
-        cfg.profile === "passive" ? Promise.resolve([]) : discoverMdns(),
-        cfg.profile === "passive" ? Promise.resolve([]) : discoverSsdp(),
-        getIpv6NeighborTable()
+        cfg.profile === "passive" || !allowLocalDiscovery ? Promise.resolve([]) : discoverMdns(),
+        cfg.profile === "passive" || !allowLocalDiscovery ? Promise.resolve([]) : discoverSsdp(),
+        allowLocalDiscovery ? getIpv6NeighborTable() : Promise.resolve([])
       ]);
-      if (cfg.profile !== "passive") {
+      if (cfg.profile !== "passive" && allowLocalDiscovery) {
         const localByIp = new Map<string, { ip: string; hostname: string; mac: string; services: string[]; methods: string[]; evidence: string[] }>();
         for (const item of [...mdnsRecords, ...ssdpRecords]) {
           const current = localByIp.get(item.ip) || { ip: item.ip, hostname: "", mac: "", services: [], methods: [], evidence: [] };
