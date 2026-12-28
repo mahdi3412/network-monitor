@@ -297,3 +297,170 @@ async function readDhcpLeases(): Promise<{ status: "disabled" | "unsupported" | 
     return { status: "error", leases: [] };
   }
 }
+
+type SnmpBinding = { oid: number[]; tag: number; value: Buffer };
+
+function berLength(length: number): Buffer {
+  if (length < 128) return Buffer.from([length]);
+  const bytes: number[] = [];
+  let value = length;
+  while (value > 0) { bytes.unshift(value & 0xff); value >>>= 8; }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+function berTlv(tag: number, value: Buffer): Buffer {
+  return Buffer.concat([Buffer.from([tag]), berLength(value.length), value]);
+}
+
+function encodeBase128(value: number): number[] {
+  const bytes = [value & 0x7f];
+  let current = Math.floor(value / 128);
+  while (current > 0) { bytes.unshift((current & 0x7f) | 0x80); current = Math.floor(current / 128); }
+  return bytes;
+}
+
+function encodeOid(oid: number[]): Buffer {
+  const first = 40 * oid[0] + oid[1];
+  return berTlv(0x06, Buffer.from([ ...encodeBase128(first), ...oid.slice(2).flatMap(encodeBase128) ]));
+}
+
+function encodeSmallInteger(value: number): Buffer {
+  return berTlv(0x02, Buffer.from([value & 0x7f]));
+}
+
+function readBer(packet: Buffer, offset: number) {
+  if (offset + 2 > packet.length) return null;
+  const tag = packet[offset];
+  let length = packet[offset + 1];
+  let header = 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (!count || count > 4 || offset + 2 + count > packet.length) return null;
+    length = 0;
+    for (let index = 0; index < count; index++) length = length * 256 + packet[offset + 2 + index];
+    header += count;
+  }
+  const valueStart = offset + header;
+  const next = valueStart + length;
+  if (next > packet.length) return null;
+  return { tag, length, valueStart, next, value: packet.subarray(valueStart, next) };
+}
+
+function decodeOid(bytes: Buffer): number[] {
+  const encoded: number[] = [];
+  let value = 0;
+  for (const byte of bytes) {
+    value = value * 128 + (byte & 0x7f);
+    if (!(byte & 0x80)) { encoded.push(value); value = 0; }
+  }
+  if (!encoded.length) return [];
+  const first = encoded.shift()!;
+  const head = first < 40 ? [0, first] : first < 80 ? [1, first - 40] : [2, first - 80];
+  return [...head, ...encoded];
+}
+
+function parseSnmpBindings(packet: Buffer): SnmpBinding[] {
+  const outer = readBer(packet, 0);
+  if (!outer || outer.tag !== 0x30) return [];
+  const version = readBer(packet, outer.valueStart);
+  const community = version && readBer(packet, version.next);
+  const pdu = community && readBer(packet, community.next);
+  if (!pdu || pdu.tag !== 0xa2) return [];
+  const requestId = readBer(packet, pdu.valueStart);
+  const errorStatus = requestId && readBer(packet, requestId.next);
+  const errorIndex = errorStatus && readBer(packet, errorStatus.next);
+  const list = errorIndex && readBer(packet, errorIndex.next);
+  if (!list || list.tag !== 0x30 || (errorStatus?.value[0] || 0) !== 0) return [];
+  const result: SnmpBinding[] = [];
+  let offset = list.valueStart;
+  while (offset < list.next && result.length < 64) {
+    const binding = readBer(packet, offset);
+    if (!binding || binding.tag !== 0x30) break;
+    const oid = readBer(packet, binding.valueStart);
+    const value = oid && readBer(packet, oid.next);
+    if (!oid || oid.tag !== 0x06 || !value) break;
+    result.push({ oid: decodeOid(oid.value), tag: value.tag, value: value.value });
+    offset = binding.next;
+  }
+  return result;
+}
+
+async function snmpGetBulk(ip: string, community: string, oid: number[], repetitions: number): Promise<SnmpBinding[]> {
+  const dgram = await import("node:dgram");
+  const crypto = await import("node:crypto");
+  const requestId = crypto.randomInt(1, 127);
+  const variable = berTlv(0x30, Buffer.concat([encodeOid(oid), berTlv(0x05, Buffer.alloc(0))]));
+  const pdu = berTlv(0xa5, Buffer.concat([
+    encodeSmallInteger(requestId), encodeSmallInteger(0), encodeSmallInteger(repetitions), berTlv(0x30, variable)
+  ]));
+  const packet = berTlv(0x30, Buffer.concat([
+    encodeSmallInteger(1), berTlv(0x04, Buffer.from(community)), pdu
+  ]));
+  return new Promise((resolve) => {
+    const socket = dgram.createSocket("udp4");
+    let done = false;
+    const finish = (result: SnmpBinding[]) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { socket.close(); } catch {}
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish([]), 850);
+    socket.once("error", () => finish([]));
+    socket.once("message", (message, remote) => finish(remote.address === ip ? parseSnmpBindings(message) : []));
+    socket.send(packet, 161, ip, (error) => { if (error) finish([]); });
+  });
+}
+
+function oidStartsWith(oid: number[], prefix: number[]) {
+  return oid.length >= prefix.length && prefix.every((part, index) => oid[index] === part);
+}
+
+function decodeSnmpInteger(value: Buffer): number {
+  let result = 0;
+  for (const byte of value) result = result * 256 + byte;
+  return result;
+}
+
+async function walkFdbTable(ip: string, community: string, base: number[], vlanIndexed: boolean, maxEntries: number, shouldStop: () => boolean) {
+  const rows: Array<{ mac: string; port: number; vlanId: number | null }> = [];
+  let cursor = base;
+  for (let page = 0; page < 8 && rows.length < maxEntries && !shouldStop(); page++) {
+    const bindings = await snmpGetBulk(ip, community, cursor, Math.min(16, maxEntries - rows.length));
+    if (!bindings.length) break;
+    let progressed = false;
+    for (const binding of bindings) {
+      if (!oidStartsWith(binding.oid, base)) return rows;
+      if (binding.oid.length <= cursor.length) continue;
+      cursor = binding.oid;
+      progressed = true;
+      if (binding.tag !== 0x02) continue;
+      const suffix = binding.oid.slice(base.length);
+      if (suffix.length < (vlanIndexed ? 7 : 6)) continue;
+      const macParts = suffix.slice(-6);
+      if (macParts.length !== 6 || macParts.some((part) => part < 0 || part > 255)) continue;
+      const mac = macParts.map((part) => part.toString(16).padStart(2, "0")).join(":");
+      const first = macParts[0];
+      if ((first & 3) !== 0 || /^00:00:00:00:00:00$/.test(mac)) continue;
+      const port = decodeSnmpInteger(binding.value);
+      if (port <= 0 || port > 65535) continue;
+      const vlanId = vlanIndexed ? suffix[suffix.length - 7] : null;
+      rows.push({ mac, port, vlanId: vlanId && vlanId >= 1 && vlanId <= 4094 ? vlanId : null });
+      if (rows.length >= maxEntries) break;
+    }
+    if (!progressed) break;
+  }
+  return rows;
+}
+
+export async function walkSnmpBridgeFdb(ip: string, maxEntries = 128, shouldStop: () => boolean = () => false): Promise<Array<{ mac: string; port: number; vlanId: number | null; source: "q-bridge" | "bridge-mib" }>> {
+  const community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim();
+  if (!community || !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) || shouldStop()) return [];
+  const qBridgeBase = [1,3,6,1,2,1,17,7,1,2,2,1,2];
+  const bridgeBase = [1,3,6,1,2,1,17,4,3,1,2];
+  const vlanRows = await walkFdbTable(ip, community, qBridgeBase, true, maxEntries, shouldStop);
+  if (vlanRows.length) return vlanRows.map((row) => ({ ...row, source: "q-bridge" as const }));
+  const bridgeRows = await walkFdbTable(ip, community, bridgeBase, false, maxEntries, shouldStop);
+  return bridgeRows.map((row) => ({ ...row, source: "bridge-mib" as const }));
+}
