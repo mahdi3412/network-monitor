@@ -739,12 +739,11 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         const vendor = old?.device_vendor || lookupMacVendor(mac);
         const confidence = Math.max(Number(old?.detection_confidence || 0), classification.confidence);
         const oldEvidence = (() => { try { return JSON.parse(old?.evidence_json || "{}"); } catch { return {}; } })();
-        const oldDiagnostics = (() => { try { return JSON.parse(old?.identity_diagnostics || "{}"); } catch { return {}; } })();
         const methods = Array.from(new Set([...(Array.isArray(oldEvidence.methods) ? oldEvidence.methods : []), "dhcp-lease"]));
         const evidence = {
           methods,
           evidence: Array.from(new Set([...(Array.isArray(oldEvidence.evidence) ? oldEvidence.evidence : []), "active-dhcp-lease", lease.state, lease.expiresAt].filter(Boolean))),
-          diagnostics: { ...oldDiagnostics, dhcpLease: "success" }
+          diagnostics: { dhcpLease: "success", icmp: "not-probed", arp: "not-probed", tcpConnect: "not-probed", reverseDns: "not-probed", netbios: "not-probed", snmp: "not-probed" }
         };
         const services = old?.services || "[]";
         if (old) {
