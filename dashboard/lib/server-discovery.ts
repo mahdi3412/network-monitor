@@ -1,6 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import net from "node:net";
+import tls from "node:tls";
 import dns from "node:dns/promises";
 import { all, initDb, run, runWithId } from "./db";
 import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./network-ranges";
@@ -10,6 +11,7 @@ import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, parseServiceBanner, preserveServiceVersionEvidence, stableMacIdentity, type ServiceVersionEvidence } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
 import { discoverMdns, discoverSsdp, enumerateInterfaces, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
+import { discoverSnmpSwitch } from "./snmp-switch-discovery";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
  //  - passive: جدول ARP/DNS و IPv6 Neighbor Cache؛ DHCP Lease فقط در صورت تنظیم مجاز
@@ -63,6 +65,18 @@ const tcpPorts = [
   { port: 515, name: "LPD" },
   { port: 554, name: "RTSP" },
   { port: 5060, name: "SIP" },
+  { port: 21, name: "FTP" },
+  { port: 23, name: "TELNET" },
+  { port: 25, name: "SMTP" },
+  { port: 110, name: "POP3" },
+  { port: 143, name: "IMAP" },
+  { port: 389, name: "LDAP" },
+  { port: 3306, name: "MYSQL" },
+  { port: 5432, name: "POSTGRES" },
+  { port: 6379, name: "REDIS" },
+  { port: 8080, name: "HTTP-ALT" },
+  { port: 8443, name: "HTTPS-ALT" },
+  { port: 1433, name: "MSSQL" },
   { port: 5000, name: "NAS" },
   { port: 5001, name: "NAS" }
 ];
@@ -201,17 +215,70 @@ async function readServiceBanner(ip: string, port: number, request = ""): Promis
   });
 }
 
+async function readTlsCertificate(ip: string, port: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = tls.connect({
+      host: ip, port, rejectUnauthorized: false,
+      ...(net.isIP(ip) ? {} : { servername: ip })
+    });
+    let settled = false;
+    const finish = (value: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(value.slice(0, 512));
+    };
+    const timer = setTimeout(() => finish(""), 1800);
+    socket.setTimeout(1800);
+    socket.once("secureConnect", () => {
+      const certificate = socket.getPeerCertificate();
+      const subject = typeof certificate.subject?.CN === "string" ? certificate.subject.CN : "";
+      const issuer = typeof certificate.issuer?.CN === "string" ? certificate.issuer.CN : "";
+      finish([
+        socket.getProtocol() || "TLS",
+        subject ? "subjectCN=" + subject : "",
+        issuer ? "issuerCN=" + issuer : "",
+        certificate.valid_to ? "validTo=" + certificate.valid_to : ""
+      ].filter(Boolean).join(" "));
+    });
+    socket.once("timeout", () => finish(""));
+    socket.once("error", () => finish(""));
+  });
+}
+
 async function probeServiceDetails(ip: string, services: string[]): Promise<ServiceVersionEvidence[]> {
+  const httpRequest = "HEAD / HTTP/1.0\r\nHost: " + ip + "\r\nConnection: close\r\n\r\n";
   const probes = [
     { name: "SSH", port: 22, request: "" },
-    { name: "HTTP", port: 80, request: `HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n` },
-    { name: "IPP", port: 631, request: `HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n` },
-    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n" }
+    { name: "HTTP", port: 80, request: httpRequest },
+    { name: "IPP", port: 631, request: httpRequest },
+    { name: "RTSP", port: 554, request: "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n" },
+    { name: "FTP", port: 21, request: "SYST\r\n" },
+    { name: "SMTP", port: 25, request: "EHLO network-monitor.local\r\n" },
+    { name: "POP3", port: 110, request: "CAPA\r\n" },
+    { name: "IMAP", port: 143, request: "A001 CAPABILITY\r\n" },
+    { name: "TELNET", port: 23, request: "" },
+    { name: "MYSQL", port: 3306, request: "" },
+    { name: "REDIS", port: 6379, request: "INFO server\r\n" },
+    { name: "HTTP-ALT", port: 8080, request: httpRequest },
+    { name: "WINRM", port: 5985, request: "HEAD /wsman HTTP/1.0\r\nHost: " + ip + "\r\nConnection: close\r\n\r\n" },
+    { name: "LDAP", port: 389, request: "" }
   ].filter((probe) => services.includes(probe.name));
-  return mapInBatches(probes, 2, 0, async (probe) => {
+  const plain = await mapInBatches(probes, 2, 0, async (probe) => {
     const banner = await readServiceBanner(ip, probe.port, probe.request);
     return banner ? parseServiceBanner(probe.name, probe.port, banner) : null;
-  }).then((items) => items.filter((item): item is ServiceVersionEvidence => Boolean(item)));
+  });
+  const secureProbes = [
+    { name: "HTTPS", port: 443 },
+    { name: "WINRMS", port: 5986 },
+    { name: "HTTPS-ALT", port: 8443 }
+  ].filter((probe) => services.includes(probe.name));
+  const secure = await mapInBatches(secureProbes, 2, 0, async (probe) => {
+    const banner = await readTlsCertificate(ip, probe.port);
+    return banner ? parseServiceBanner(probe.name, probe.port, banner) : null;
+  });
+  return [...plain, ...secure].filter((item): item is ServiceVersionEvidence => Boolean(item));
 }
 
 function readBerTlv(packet: Buffer, offset: number) {
@@ -833,6 +900,94 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           [runId, identityKey, SERVER_ID, lease.ip, mac, hostname, deviceType, services, old?.subnet || range.subnet, confidence, JSON.stringify(evidence)]);
         discoveredHosts += 1;
         state.progress.discoveredHosts = discoveredHosts;
+      }
+    }
+
+    // SNMPv2c read-only switch discovery runs only in Full profile and only
+    // against hosts in successfully scanned, explicitly allowed ranges.
+    const snmpCommunity = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim();
+    if (cfg.profile === "full" && snmpCommunity && !expired()) {
+      const completedForSnmp = await all<{ subnet: string }>(
+        "SELECT subnet FROM network_scan_run_ranges WHERE run_id=? AND status='success'", [runId]
+      );
+      if (completedForSnmp.length) {
+        const placeholders = completedForSnmp.map(() => "?").join(",");
+        const noResponseCutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+        const generalCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const candidates = await all<{ ip: string; subnet: string; hostname: string | null }>(
+          `SELECT h.ip,h.subnet,h.hostname FROM network_hosts h
+           WHERE h.agent_id=? AND h.subnet IN (${placeholders}) AND h.last_seen>=?
+             AND NOT EXISTS (SELECT 1 FROM network_snmp_probes p WHERE p.ip=h.ip AND p.last_attempt >= CASE WHEN p.status='no-response' THEN ? ELSE ? END)
+           ORDER BY CASE WHEN h.device_type IN ('switch','router','firewall','access_point') THEN 0 ELSE 1 END,
+             COALESCE((SELECT p.last_attempt FROM network_snmp_probes p WHERE p.ip=h.ip),'') ASC
+           LIMIT 64`,
+          [SERVER_ID, ...completedForSnmp.map((item) => item.subnet), state.startedAt || now, noResponseCutoff, generalCutoff]
+        );
+        const results = await mapInBatches(candidates, 2, 150, async (host) => ({
+          host, discovery: await discoverSnmpSwitch(host.ip, snmpCommunity)
+        }), () => expired());
+        for (const { host, discovery } of results) {
+          if (expired()) break;
+          const observedAt = new Date().toISOString();
+          if (!discovery) {
+            await run(
+              "INSERT INTO network_snmp_probes(ip,subnet,status,last_attempt,sys_name,details_json) VALUES(?,?,?,?,?,?) ON CONFLICT(ip) DO UPDATE SET subnet=excluded.subnet,status=excluded.status,last_attempt=excluded.last_attempt,sys_name='',details_json=excluded.details_json",
+              [host.ip, host.subnet || "", "no-response", observedAt, "", JSON.stringify({ protocol: "SNMPv2c", communityConfigured: true })]
+            );
+            continue;
+          }
+          await run(
+            "INSERT INTO network_snmp_probes(ip,subnet,status,last_attempt,sys_name,details_json) VALUES(?,?,?,?,?,?) ON CONFLICT(ip) DO UPDATE SET subnet=excluded.subnet,status=excluded.status,last_attempt=excluded.last_attempt,sys_name=excluded.sys_name,details_json=excluded.details_json",
+            [host.ip, host.subnet || "", discovery.isSwitch ? "switch" : "snmp-responsive", observedAt, discovery.sysName, JSON.stringify(discovery.diagnostics)]
+          );
+          if (!discovery.isSwitch) continue;
+
+          const oldSwitch = await all<{ switch_ip: string }>("SELECT switch_ip FROM network_switches WHERE switch_ip=? LIMIT 1", [host.ip]);
+          await run(
+            "INSERT INTO network_switches(switch_ip,sys_name,sys_descr,sys_object_id,vendor,last_seen,evidence_json) VALUES(?,?,?,?,?,?,?) ON CONFLICT(switch_ip) DO UPDATE SET sys_name=excluded.sys_name,sys_descr=excluded.sys_descr,sys_object_id=excluded.sys_object_id,vendor=excluded.vendor,last_seen=excluded.last_seen,evidence_json=excluded.evidence_json",
+            [host.ip, discovery.sysName, discovery.sysDescr, discovery.sysObjectId, discovery.vendor, observedAt, JSON.stringify({ diagnostics: discovery.diagnostics, protocols: ["SNMPv2c", ...discovery.neighbors.map((item) => item.protocol)] })]
+          );
+          await run("DELETE FROM network_switch_ports WHERE switch_ip=?", [host.ip]);
+          await run("DELETE FROM network_vlans WHERE switch_ip=?", [host.ip]);
+          await run("DELETE FROM network_switch_neighbors WHERE switch_ip=?", [host.ip]);
+          for (const port of discovery.ports) {
+            await run(
+              "INSERT OR REPLACE INTO network_switch_ports(switch_ip,mac,bridge_port,if_index,port_name,vlan_id,observed_at) VALUES(?,?,?,?,?,?,?)",
+              [host.ip, port.mac, port.bridgePort, port.ifIndex, port.portName, port.vlanId || 0, observedAt]
+            );
+          }
+          for (const vlan of discovery.vlans) {
+            await run("INSERT OR REPLACE INTO network_vlans(switch_ip,vlan_id,name,observed_at) VALUES(?,?,?,?)",
+              [host.ip, vlan.vlanId, vlan.name, observedAt]);
+          }
+          for (const neighbor of discovery.neighbors) {
+            await run(
+              "INSERT OR REPLACE INTO network_switch_neighbors(switch_ip,local_port,protocol,remote_chassis_id,remote_system_name,remote_port_id,remote_port_description,observed_at) VALUES(?,?,?,?,?,?,?,?)",
+              [host.ip, neighbor.localPort, neighbor.protocol, neighbor.chassisId, neighbor.systemName, neighbor.remotePortId, neighbor.remotePortDescription, observedAt]
+            );
+          }
+          const previousHost = await all<{ evidence_json: string | null; identity_diagnostics: string | null; method: string | null }>(
+            "SELECT evidence_json,identity_diagnostics,method FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, host.ip]
+          );
+          let previousEvidence: any = {};
+          try { previousEvidence = JSON.parse(previousHost[0]?.evidence_json || "{}"); } catch {}
+          const methods = Array.from(new Set([...(Array.isArray(previousEvidence.methods) ? previousEvidence.methods : []), "snmp-switch"]));
+          const evidence = Array.from(new Set([...(Array.isArray(previousEvidence.evidence) ? previousEvidence.evidence : []), "snmp-bridge-forwarding-database", ...discovery.neighbors.map((item) => item.protocol.toLowerCase() + "-neighbor")]));
+          const diagnostics = { ...(previousEvidence.diagnostics || {}), snmpSwitch: "success", ...discovery.diagnostics };
+          const type = gatewayIps.has(host.ip) ? "router" : "switch";
+          await run(
+            "UPDATE network_hosts SET device_type=?,device_vendor=CASE WHEN ?<>'' THEN ? ELSE device_vendor END,detection_confidence=MAX(detection_confidence,?),method=CASE WHEN instr(COALESCE(method,''),'snmp-switch')>0 THEN method ELSE COALESCE(method,'')||'+snmp-switch' END,identity_diagnostics=?,evidence_json=? WHERE agent_id=? AND ip=?",
+            [type, discovery.vendor, discovery.vendor, discovery.isSwitch ? 0.94 : 0.75, JSON.stringify(diagnostics), JSON.stringify({ ...previousEvidence, methods, evidence, diagnostics, snmpSwitch: { sysName: discovery.sysName, sysDescr: discovery.sysDescr, sysObjectId: discovery.sysObjectId } }), SERVER_ID, host.ip]
+          );
+          await run(
+            "UPDATE network_scan_host_snapshots SET device_type=?,detection_confidence=MAX(detection_confidence,?),evidence_json=? WHERE run_id=? AND agent_id=? AND ip=?",
+            [type, 0.94, JSON.stringify({ methods, evidence, diagnostics, snmpSwitch: { sysName: discovery.sysName, sysDescr: discovery.sysDescr, sysObjectId: discovery.sysObjectId } }), runId, SERVER_ID, host.ip]
+          );
+          if (!oldSwitch.length) {
+            await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+              ["switch_snmp_discovered", "info", "سوئیچ با SNMP شناسایی شد", [discovery.sysName || host.ip, discovery.vendor, discovery.ports.length + " MAC entries", discovery.vlans.length + " VLAN"].filter(Boolean).join(" · "), SERVER_ID, host.ip, observedAt]);
+          }
+        }
       }
     }
 

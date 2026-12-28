@@ -95,6 +95,26 @@ test("service banner parsing extracts SSH and HTTP product versions without assu
   assert.equal(unknown.version, "");
 });
 
+test("service banner parser extracts versions from FTP, SMTP, MySQL and Redis greetings", () => {
+  const ftp = parseServiceBanner("FTP", 21, "220 ProFTPD 1.3.8 Server ready");
+  assert.equal(ftp.product, "ProFTPD");
+  assert.equal(ftp.version, "1.3.8");
+  const smtp = parseServiceBanner("SMTP", 25, "220 mx.example ESMTP Postfix 3.8.6");
+  assert.equal(smtp.product, "Postfix");
+  assert.equal(smtp.version, "3.8.6");
+  const mysql = parseServiceBanner("MYSQL", 3306, "8.0.36-log");
+  assert.equal(mysql.product, "MySQL-compatible");
+  assert.equal(mysql.version, "8.0.36-log");
+  const redis = parseServiceBanner("REDIS", 6379, "# Server\\r\\nredis_version:7.2.4\\r\\n");
+  assert.equal(redis.product, "Redis");
+  assert.equal(redis.version, "7.2.4");
+  const tls = parseServiceBanner("HTTPS", 443, "TLSv1.3 subjectCN=portal.example.local issuerCN=Example CA");
+  assert.equal(tls.product, "TLS");
+  assert.equal(tls.version, "1.3");
+  const imap = parseServiceBanner("IMAP", 143, "* OK Dovecot ready");
+  assert.equal(imap.product, "Dovecot");
+});
+
 test("service version evidence survives non-Full scans and refreshes on Full scans", () => {
   const previous = [parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_9.6p1")];
   assert.deepEqual(preserveServiceVersionEvidence(previous, [], false), previous);

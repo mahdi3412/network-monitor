@@ -10,7 +10,7 @@ type Node = {
 type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean };
 type Topology = {
   generatedAt: string; nodes: Node[]; edges: Edge[];
-  summary: { devices: number; subnets: number; gateways: number; agentManaged: number };
+  summary: { devices: number; subnets: number; gateways: number; agentManaged: number; switches: number; vlans: number; learnedMacs: number; switchLinks: number; snmpEnabled: boolean; snmpResponders: number; snmpNoResponse: number };
   limitations: string[];
 };
 type Positioned = Node & { x: number; y: number };
@@ -21,14 +21,14 @@ const typeLabels: Record<string,string> = {
   network_printer: "پرینتر شبکه", router: "Router / Gateway", switch: "Switch",
   firewall: "Firewall", access_point: "Access Point", ip_phone: "IP Phone",
   camera_nvr: "Camera / NVR", nas_storage: "NAS / Storage", virtual_machine: "VM",
-  mobile_device: "Mobile", unknown: "دستگاه ناشناس"
+  mobile_device: "Mobile", vlan: "VLAN", unknown: "دستگاه ناشناس"
 };
 const colors: Record<string,string> = {
   server: "#60a5fa", subnet: "#a78bfa", router: "#f59e0b", switch: "#f59e0b",
   firewall: "#f97316", access_point: "#f59e0b", printer: "#34d399",
   network_printer: "#34d399", windows_server: "#38bdf8", linux_server: "#38bdf8",
   workstation: "#22c55e", laptop: "#22c55e", camera_nvr: "#fb7185",
-  nas_storage: "#c084fc", virtual_machine: "#818cf8", unknown: "#94a3b8"
+  nas_storage: "#c084fc", virtual_machine: "#818cf8", vlan: "#a78bfa", unknown: "#94a3b8"
 };
 function faDate(value?: string) {
   if (!value) return "—";
@@ -68,8 +68,8 @@ export default function TopologyPage() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const subnets = useMemo(() => (data?.nodes || []).filter((node) => node.kind === "subnet"), [data]);
-  const devices = useMemo(() => (data?.nodes || []).filter((node) => node.kind !== "server" && node.kind !== "subnet"), [data]);
+  const subnets = useMemo(() => (data?.nodes || []).filter((node) => (node.kind === "subnet" || node.kind === "vlan") && [node.label,node.ip,node.vendor].join(" ").toLowerCase().includes(query.toLowerCase())), [data, query]);
+  const devices = useMemo(() => (data?.nodes || []).filter((node) => !["server", "subnet", "vlan"].includes(node.kind)), [data]);
   const filtered = useMemo(() => devices.filter((node) => {
     const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" "),node.serviceDetails?.map((item)=>[item.product,item.version,item.banner].join(" ")).join(" ")].join(" ").toLowerCase();
     const confidenceMatch = confidence === "all" || (confidence === "high" ? node.confidence >= 0.75 : confidence === "medium" ? node.confidence >= 0.5 && node.confidence < 0.75 : node.confidence < 0.5);
@@ -124,7 +124,7 @@ export default function TopologyPage() {
   return (
     <main className="page-shell topology-page">
       <div className="page-heading">
-        <div><div className="eyebrow">LIVE NETWORK TOPOLOGY</div><h1>نقشه زنده شبکه</h1><p className="muted">نمای منطقی Subnetها، Gatewayها و دستگاه‌های کشف‌شده با درجه اطمینان و شواهد.</p></div>
+        <div><div className="eyebrow">LIVE NETWORK TOPOLOGY</div><h1>نقشه زنده شبکه</h1><p className="muted">نمای Subnet، VLAN، جدول MAC سوئیچ‌ها و همسایگی‌های معتبر LLDP/CDP؛ مسیر یادگیری MAC با اتصال فیزیکی مستقیم اشتباه گرفته نمی‌شود.</p></div>
         <button className="refresh" onClick={() => { setLoading(true); void load(); }} disabled={loading}>به‌روزرسانی</button>
       </div>
 
@@ -134,6 +134,13 @@ export default function TopologyPage() {
         <div className="card"><span className="muted">Subnetها</span><strong>{(data?.summary.subnets || 0).toLocaleString("fa-IR")}</strong></div>
         <div className="card"><span className="muted">Gatewayها</span><strong>{(data?.summary.gateways || 0).toLocaleString("fa-IR")}</strong></div>
         <div className="card"><span className="muted">دارای Agent</span><strong>{(data?.summary.agentManaged || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">سوئیچ‌های SNMP</span><strong>{(data?.summary.switches || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">VLANهای کشف‌شده</span><strong>{(data?.summary.vlans || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">MACهای یادگرفته‌شده</span><strong>{(data?.summary.learnedMacs || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">همسایگی LLDP/CDP</span><strong>{(data?.summary.switchLinks || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">وضعیت SNMP</span><strong>{data?.summary.snmpEnabled ? "فعال" : "تنظیم نشده"}</strong></div>
+        <div className="card"><span className="muted">پاسخ‌گوی SNMP</span><strong>{(data?.summary.snmpResponders || 0).toLocaleString("fa-IR")}</strong></div>
+        <div className="card"><span className="muted">بدون پاسخ SNMP</span><strong>{(data?.summary.snmpNoResponse || 0).toLocaleString("fa-IR")}</strong></div>
       </div>
 
       <div className="topology-toolbar">
@@ -141,14 +148,14 @@ export default function TopologyPage() {
         <select value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="all">همه وضعیت‌ها</option><option value="online">آنلاین</option><option value="recent">اخیراً دیده‌شده</option><option value="offline">آفلاین</option>
         </select>
-        <select value={deviceType} onChange={(event)=>setDeviceType(event.target.value)}><option value="all">همه انواع دستگاه</option>{Object.entries(typeLabels).filter(([key])=>!["server","subnet"].includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
+        <select value={deviceType} onChange={(event)=>setDeviceType(event.target.value)}><option value="all">همه انواع دستگاه</option>{Object.entries(typeLabels).filter(([key])=>!["server","subnet","vlan"].includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
         <select value={management} onChange={(event)=>setManagement(event.target.value)}><option value="all">همه وضعیت‌های Agent</option><option value="agent">دارای Agent</option><option value="unmanaged">بدون Agent</option></select>
         <select value={confidence} onChange={(event)=>setConfidence(event.target.value)}><option value="all">همه درجات اطمینان</option><option value="high">اطمینان بالا (۷۵٪+)</option><option value="medium">اطمینان متوسط (۵۰–۷۴٪)</option><option value="low">اطمینان پایین (زیر ۵۰٪)</option></select>
         <span className="muted">{filtered.length.toLocaleString("fa-IR")} دستگاه مطابق فیلتر</span>
       </div>
 
       <section className="topology-canvas-card">
-        <div className="topology-section-heading"><div><h2>نمای ارتباطات منطقی</h2><p className="muted">خطوط عضویت شبکه و مسیر پیش‌فرض را نشان می‌دهند؛ اتصال فیزیکی حدس زده نمی‌شود.</p></div><span className="muted">به‌روزرسانی: {faDate(data?.generatedAt)}</span></div>
+        <div className="topology-section-heading"><div><h2>نمای ارتباطات منطقی</h2><p className="muted">خط سبز اتصال مستقیم اعلام‌شده با LLDP/CDP است؛ خط بنفش مسیر یادگیری MAC در جدول FDB را نشان می‌دهد و الزاماً کابل مستقیم نیست.</p></div><span className="muted">به‌روزرسانی: {faDate(data?.generatedAt)}</span></div>
         {loading && !data ? <div className="empty-state">در حال ساخت نقشه شبکه…</div> : (subnets.length || unmappedDevices.length) ? (
           <div className="topology-scroll">
             <svg viewBox={`0 0 ${positioned.width} ${positioned.height}`} role="img" aria-label="Network topology map" className="topology-svg">
@@ -157,16 +164,17 @@ export default function TopologyPage() {
                 const source = positioned.nodes.find((node) => node.id === edge.source);
                 const target = positioned.nodes.find((node) => node.id === edge.target);
                 if (!source || !target) return null;
-                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "direct LLDP adjacency" : "logical relationship"} · confidence {Math.round(edge.confidence * 100)}%</title></g>;
+                return <g key={edge.id}><line x1={source.x} y1={source.y + 18} x2={target.x} y2={target.y - 18} className={edge.physical ? "topology-edge-physical" : edge.relation === "mac-learned-on-port" ? "topology-edge-learning" : edge.relation === "subnet-membership" ? "topology-edge-device" : "topology-edge-network"} /><title>{edge.relation} · {edge.physical ? "verified LLDP/CDP adjacency" : edge.relation === "mac-learned-on-port" ? "SNMP forwarding-table path; not necessarily a direct cable" : "logical relationship"} · confidence {Math.round(edge.confidence * 100)}%</title></g>;
               })}
               {positioned.nodes.map((node) => {
-                const isSubnet = node.kind === "subnet";
+                const isSubnet = node.kind === "subnet" || node.kind === "vlan";
+                const isVlan = node.kind === "vlan";
                 const isServer = node.kind === "server";
                 const active = selected?.id === node.id;
                 const radius = isServer ? 25 : isSubnet ? 20 : 16;
                 return <g key={node.id} className="topology-node" onClick={() => setSelected(node)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") setSelected(node); }}>
                   <circle cx={node.x} cy={node.y} r={radius + (active ? 4 : 0)} fill={colors[node.kind] || colors.unknown} className="topology-node-circle" />
-                  <text x={node.x} y={node.y + 4} textAnchor="middle" className="topology-node-icon">{isServer ? "N" : isSubnet ? "⌘" : node.kind === "printer" ? "P" : node.kind === "router" ? "R" : node.kind === "switch" ? "S" : "•"}</text>
+                  <text x={node.x} y={node.y + 4} textAnchor="middle" className="topology-node-icon">{isServer ? "N" : isVlan ? "V" : isSubnet ? "⌘" : node.kind === "printer" ? "P" : node.kind === "router" ? "R" : node.kind === "switch" ? "S" : "•"}</text>
                   <text x={node.x} y={node.y + radius + 17} textAnchor="middle" className="topology-node-label">{node.label.length > 22 ? node.label.slice(0,20) + "…" : node.label}</text>
                   {!isSubnet && !isServer && <text x={node.x} y={node.y + radius + 30} textAnchor="middle" className="topology-node-ip">{node.ip || ""}</text>}
                   {node.status && <circle cx={node.x + radius - 2} cy={node.y - radius + 2} r="4" className={`topology-status topology-status-${node.status}`} />}
@@ -176,7 +184,7 @@ export default function TopologyPage() {
           </div>
         ) : <div className="empty-state">هنوز Subnet یا دستگاهی برای نمایش ثبت نشده است. ابتدا Preview محدوده‌ها را بررسی و اسکن شبکه را اجرا کنید.</div>}
         <div className="topology-legend">
-          {["server","subnet","router","workstation","windows_server","printer","unknown"].map((kind) => <span key={kind}><i style={{background:colors[kind]}} />{typeLabels[kind]}</span>)}
+          {["server","subnet","vlan","router","switch","workstation","windows_server","printer","unknown"].map((kind) => <span key={kind}><i style={{background:colors[kind]}} />{typeLabels[kind]}</span>)}
         </div>
       </section>
 
@@ -204,7 +212,7 @@ export default function TopologyPage() {
           {selected.serviceDetails?.length ? <div><b>نسخه و بنر سرویس‌ها</b>{selected.serviceDetails.map((item)=><p className="muted" key={item.name+item.port}>{item.name} ({item.port}) · {item.product||"نامشخص"} {item.version||""} {item.banner ? "· "+item.banner : ""}</p>)}</div> : null}
           <div><b>شواهد تشخیص</b><p className="muted">{selected.evidence.join(" · ") || "شواهدی ثبت نشده است."}</p></div>
           <div><b>وضعیت روش‌های کشف</b><p className="muted">{Object.entries(selected.diagnostics || {}).map(([method,result]) => method + ": " + result).join(" · ") || "وضعیت روش‌ها ثبت نشده است."}</p></div>
-          <div><b>ارتباطات ثبت‌شده</b><p className="muted">{selectedEdges.map((edge) => edge.relation + " (" + Math.round(edge.confidence * 100) + "%)").join(" · ") || "ارتباطی ثبت نشده است."}</p></div>
+          <div><b>ارتباطات ثبت‌شده</b><p className="muted">{selectedEdges.map((edge) => edge.relation + " (" + Math.round(edge.confidence * 100) + "%) · " + edge.evidence.join(", ")).join(" · ") || "ارتباطی ثبت نشده است."}</p></div>
         </section>
       )}
 

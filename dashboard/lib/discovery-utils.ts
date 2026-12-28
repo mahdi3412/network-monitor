@@ -138,21 +138,47 @@ export type ServiceVersionEvidence = {
 
 export function parseServiceBanner(name: string, port: number, value: string): ServiceVersionEvidence {
   const banner = String(value || "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim().slice(0, 512);
+  const service = name.toUpperCase();
   let product = "";
   let version = "";
-  if (name.toUpperCase() === "SSH") {
+  if (service === "SSH") {
     const token = banner.match(/^SSH-\d(?:\.\d)?-([^\s]+)/i)?.[1] || "";
     const parts = token.split("_");
     const last = parts[parts.length - 1] || "";
     if (parts.length > 1 && /^\d/.test(last)) {
       product = parts.slice(0, -1).join(" ");
       version = last;
-    } else {
-      product = token.replace(/_/g, " ");
-    }  } else {
+    } else product = token.replace(/_/g, " ");
+  } else if (["HTTP", "HTTP-ALT", "HTTPS", "HTTPS-ALT", "WINRM", "WINRMS", "IPP"].includes(service)) {
     const server = banner.match(/^Server:\s*([^\r\n]+)/im)?.[1]?.trim() || "";
     const match = server.match(/^([A-Za-z][A-Za-z0-9._-]*)\/([0-9][A-Za-z0-9._+-]*)/);
     if (match) { product = match[1]; version = match[2]; }
+    const tlsVersion = banner.match(/\bTLSv?([0-9.]+)/i)?.[1] || "";
+    if (tlsVersion) { product = "TLS"; version = tlsVersion; }
+    if (!product && /subjectCN=/i.test(banner)) product = "TLS certificate";
+  } else if (service === "FTP") {
+    const match = banner.match(/\b(vsftpd|ProFTPD|Pure-FTPd|FileZilla Server|Microsoft FTP Service)(?:[ /_-]+([0-9][\w.+-]*))?/i);
+    if (match) { product = match[1]; version = match[2] || ""; }
+  } else if (service === "SMTP") {
+    const match = banner.match(/\b(Postfix|Exim|Sendmail|OpenSMTPD|Haraka|Microsoft ESMTP)\b(?:[ /_-]+([0-9][\w.+-]*))?/i);
+    if (match) { product = match[1]; version = match[2] || ""; }
+  } else if (service === "POP3" || service === "IMAP") {
+    const match = banner.match(/\b(Dovecot|Courier|Cyrus|Microsoft Exchange)\b(?:[ /_-]+([0-9][\w.+-]*))?/i);
+    if (match) { product = match[1]; version = match[2] || ""; }
+  } else if (service === "MYSQL") {
+    const match = banner.match(/(?:^|\s)(\d+\.\d+\.\d+[A-Za-z0-9._-]*)/);
+    if (match) { product = /mariadb/i.test(banner) ? "MariaDB" : "MySQL-compatible"; version = match[1]; }
+  } else if (service === "REDIS") {
+    const match = banner.match(/redis_version:([0-9][0-9A-Za-z.+-]*)/i);
+    if (match) { product = "Redis"; version = match[1]; }
+  } else if (service === "TELNET") {
+    const match = banner.match(/\b(FreeBSD|OpenBSD|Linux|Windows NT|Cisco IOS|MikroTik)\b(?:[ /_-]+([0-9][\w.+-]*))?/i);
+    if (match) { product = match[1]; version = match[2] || ""; }
+  } else if (service === "LDAP") {
+    const vendor = banner.match(/vendorName[:=]\s*([^\r\n]+)/i)?.[1]?.trim();
+    const release = banner.match(/vendorVersion[:=]\s*([^\r\n]+)/i)?.[1]?.trim();
+    if (vendor) product = vendor;
+    if (release) version = release;
   }
   return { name, port, product, version, banner: banner.slice(0, 160) };
 }
