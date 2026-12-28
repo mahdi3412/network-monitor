@@ -584,7 +584,7 @@ async function scanRange(
       ]);
       const identityKey = currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip;
       await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        [runId, identityKey, SERVER_ID, host.ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics })]);
+        [runId, identityKey, SERVER_ID, host.ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails })]);
       found += 1;
     }
     onProgress(probedCount, hosts.length);
@@ -978,7 +978,7 @@ export async function scanServerHost(ip: string) {
       SERVER_ID, ip, host.hostname, host.username, host.mac, "server-rescan", subnet, host.method,
       JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, (host.latencyMs !== null || host.method.includes("tcp-connect") || host.services.length > 0 || Boolean(ipv6Neighbor && ["REACHABLE", "DELAY", "PROBE"].includes(ipv6Neighbor.state.toUpperCase()))) ? 1 : 0, now,
       previous[0]?.last_seen || now, now, host.vendor, host.confidence,
-      JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }), identityKey
+      JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics, serviceDetails: host.serviceDetails }), identityKey
     ]);
     await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       [runId, identityKey, SERVER_ID, ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics })]);
