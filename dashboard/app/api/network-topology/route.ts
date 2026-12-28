@@ -188,7 +188,7 @@ export async function GET() {
       nodeId = "snmp-switch:" + item.switch_ip;
       nodes.push({
         id: nodeId, kind: "switch", label: item.sys_name || item.switch_ip, ip: item.switch_ip,
-        vendor: item.vendor || undefined, confidence: 0.94, status: "recent",
+        vendor: item.vendor || undefined, confidence: 0.94, status: faStatus(item.last_seen, 1, onlineMs, recentMs),
         lastSeen: item.last_seen, evidence: ["snmp-system-description", "snmp-bridge-mib"],
         diagnostics: parseJson(item.evidence_json, {}).diagnostics || {}
       });
@@ -274,6 +274,7 @@ export async function GET() {
       if (normalizedName) nodeByName.set(normalizedName, target);
       if (chassisMac) nodeByMac.set(chassisMac, target);
     }
+    if (target === source) continue;
     const protocol = neighbor.protocol.toUpperCase() === "CDP" ? "cdp" : "lldp";
     edges.push({
       id: "snmp-adjacency:" + neighbor.switch_ip + ":" + protocol + ":" + neighbor.local_port + ":" + target,
