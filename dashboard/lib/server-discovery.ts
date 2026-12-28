@@ -360,14 +360,16 @@ async function scanRange(
     const chunk = ips.slice(offset, offset + CHUNK);
 
     let alive: Array<{ ip: string; latencyMs: number | null }>;
+    let probedCount = chunk.length;
     if (cfg.profile === "passive") {
       const known = await getArpTable();
       alive = chunk.filter((ip) => known.has(ip)).map((ip) => ({ ip, latencyMs: null }));
     } else {
       const results = await mapInBatches(chunk, cfg.parallelPings, cfg.batchDelayMs, async (ip) => ({ ip, latencyMs: await ping(ip) }), expired);
+      probedCount = results.length;
       alive = results.filter((item) => item.latencyMs !== null);
     }
-    if (!alive.length) { onProgress(chunk.length, 0); continue; }
+    if (!alive.length) { onProgress(probedCount, 0); continue; }
 
     // ping جدول ARP را تازه می‌کند؛ بعد از پروب خوانده می‌شود
     const arp = await getArpTable();
@@ -387,7 +389,7 @@ async function scanRange(
       ]);
       found += 1;
     }
-    onProgress(chunk.length, hosts.length);
+    onProgress(probedCount, hosts.length);
   }
   return { found, partial: false };
 }
