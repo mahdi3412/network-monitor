@@ -22,7 +22,13 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json().catch(() => ({}));
+    const rawBody = await request.text();
+    let body: any = {};
+    if (rawBody.trim()) {
+      try { body = JSON.parse(rawBody); }
+      catch { return NextResponse.json({ ok: false, error: "درخواست JSON معتبر نیست." }, { status: 400 }); }
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ ok: false, error: "ساختار درخواست معتبر نیست." }, { status: 400 });
     const ip = String(body?.ip || "").trim();
     const subnet = String(body?.subnet || "").trim();
     if (ip && subnet) return NextResponse.json({ ok: false, error: "فقط یک IP یا یک Subnet را در هر درخواست انتخاب کنید." }, { status: 400 });
