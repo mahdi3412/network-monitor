@@ -1,0 +1,222 @@
+import os from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import dgram from "node:dgram";
+
+const execFileAsync = promisify(execFile);
+
+export type LocalDiscoveryRecord = {
+  ip: string;
+  hostname: string;
+  mac: string;
+  services: string[];
+  method: "mdns" | "ssdp";
+  evidence: string[];
+};
+
+function dnsName(packet: Buffer, start: number): { name: string; next: number } {
+  const labels: string[] = [];
+  let offset = start;
+  let next = start;
+  let jumped = false;
+  let guard = 0;
+  while (offset < packet.length && guard++ < 128) {
+    const length = packet[offset];
+    if (length === 0) {
+      if (!jumped) next = offset + 1;
+      break;
+    }
+    if ((length & 0xc0) === 0xc0) {
+      if (offset + 1 >= packet.length) break;
+      const pointer = ((length & 0x3f) << 8) | packet[offset + 1];
+      if (!jumped) next = offset + 2;
+      offset = pointer;
+      jumped = true;
+      continue;
+    }
+    if (length & 0xc0 || offset + length + 1 > packet.length) break;
+    labels.push(packet.toString("utf8", offset + 1, offset + 1 + length));
+    offset += length + 1;
+    if (!jumped) next = offset;
+  }
+  return { name: labels.join("."), next };
+}
+
+function mdnsQuery(): Buffer {
+  const labels = ["_services", "_dns-sd", "_udp", "local"];
+  const name = Buffer.concat([...labels.map((label) => Buffer.concat([Buffer.from([Buffer.byteLength(label)]), Buffer.from(label)])), Buffer.from([0])]);
+  const header = Buffer.alloc(12);
+  header.writeUInt16BE(0, 0);
+  header.writeUInt16BE(0, 2);
+  header.writeUInt16BE(1, 4);
+  const question = Buffer.alloc(4);
+  question.writeUInt16BE(12, 0);
+  question.writeUInt16BE(1, 2);
+  return Buffer.concat([header, name, question]);
+}
+
+function parseMdns(packet: Buffer): { hostname: string; services: string[] } {
+  if (packet.length < 12) return { hostname: "", services: [] };
+  const questions = packet.readUInt16BE(4);
+  const total = packet.readUInt16BE(6) + packet.readUInt16BE(8) + packet.readUInt16BE(10);
+  let offset = 12;
+  for (let i = 0; i < questions && offset < packet.length; i++) {
+    offset = dnsName(packet, offset).next + 4;
+  }
+  const services = new Set<string>();
+  let hostname = "";
+  for (let i = 0; i < total && offset + 10 <= packet.length; i++) {
+    const parsedName = dnsName(packet, offset);
+    offset = parsedName.next;
+    if (offset + 10 > packet.length) break;
+    const type = packet.readUInt16BE(offset);
+    const length = packet.readUInt16BE(offset + 8);
+    const dataStart = offset + 10;
+    const dataEnd = dataStart + length;
+    if (dataEnd > packet.length) break;
+    if (type === 12 && parsedName.name === "_services._dns-sd._udp.local") {
+      const service = dnsName(packet, dataStart).name;
+      if (service) services.add(service);
+    } else if (type === 33) {
+      const target = dnsName(packet, dataStart + 6).name;
+      if (target && !hostname) hostname = target.replace(/\.local$/i, "");
+      if (parsedName.name) services.add(parsedName.name);
+    } else if (type === 1 && length === 4) {
+      // The response source address is authoritative for this scan record; A records are retained as evidence only.
+    }
+    offset = dataEnd;
+  }
+  return { hostname, services: Array.from(services) };
+}
+
+export async function discoverMdns(timeoutMs = 1200): Promise<LocalDiscoveryRecord[]> {
+  return new Promise((resolve) => {
+    const records = new Map<string, LocalDiscoveryRecord>();
+    const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { socket.close(); } catch {}
+      resolve(Array.from(records.values()));
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    socket.on("error", finish);
+    socket.on("message", (packet, remote) => {
+      const parsed = parseMdns(packet);
+      const ip = remote.address;
+      if (!ip || ip.startsWith("224.") || ip === "0.0.0.0") return;
+      const current = records.get(ip) || { ip, hostname: "", mac: "", services: [], method: "mdns" as const, evidence: [] };
+      current.hostname ||= parsed.hostname;
+      current.services = Array.from(new Set([...current.services, ...parsed.services]));
+      current.evidence = ["multicast-dns-response", ...current.services];
+      records.set(ip, current);
+    });
+    socket.bind(0, () => {
+      try {
+        socket.setMulticastTTL(1);
+        socket.send(mdnsQuery(), 5353, "224.0.0.251", (error) => { if (error) finish(); });
+      } catch { finish(); }
+    });
+  });
+}
+
+export async function discoverSsdp(timeoutMs = 1400): Promise<LocalDiscoveryRecord[]> {
+  return new Promise((resolve) => {
+    const records = new Map<string, LocalDiscoveryRecord>();
+    const socket = dgram.createSocket("udp4");
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { socket.close(); } catch {}
+      resolve(Array.from(records.values()));
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    socket.on("error", finish);
+    socket.on("message", (packet, remote) => {
+      const text = packet.toString("utf8");
+      const headers = new Map<string,string>();
+      for (const line of text.split(/\r?\n/)) {
+        const split = line.indexOf(":");
+        if (split > 0) headers.set(line.slice(0, split).trim().toLowerCase(), line.slice(split + 1).trim());
+      }
+      const server = headers.get("server") || "";
+      const st = headers.get("st") || headers.get("nt") || "";
+      const usn = headers.get("usn") || "";
+      const location = headers.get("location") || "";
+      const current = records.get(remote.address) || {
+        ip: remote.address, hostname: "", mac: "", services: [], method: "ssdp" as const, evidence: []
+      };
+      current.services = Array.from(new Set([...current.services, "SSDP", st, server].filter(Boolean)));
+      current.evidence = ["ssdp-response", usn, location].filter(Boolean);
+      records.set(remote.address, current);
+    });
+    socket.bind(0, () => {
+      try {
+        socket.setMulticastTTL(1);
+        const message = [
+          "M-SEARCH * HTTP/1.1",
+          "HOST: 239.255.255.250:1900",
+          "MAN: \"ssdp:discover\"",
+          "MX: 1",
+          "ST: ssdp:all",
+          "", ""
+        ].join("\r\n");
+        socket.send(Buffer.from(message), 1900, "239.255.255.250", (error) => { if (error) finish(); });
+      } catch { finish(); }
+    });
+  });
+}
+
+export async function getIpv6NeighborTable(): Promise<Array<{ ip: string; mac: string; state: string; interfaceName: string }>> {
+  const found = new Map<string, { ip: string; mac: string; state: string; interfaceName: string }>();
+  try {
+    if (process.platform === "win32") {
+      const { stdout } = await execFileAsync("netsh", ["interface", "ipv6", "show", "neighbors"], { windowsHide: true, timeout: 4000 });
+      for (const line of String(stdout || "").split(/\r?\n/)) {
+        const match = line.trim().match(/^(?:\d+\s+)?([0-9a-f:]{3,39})\s+([0-9a-f-]{17})\s+(\S+)$/i);
+        if (!match || !match[1].includes(":") || !match[2].includes("-")) continue;
+        found.set(match[1].toLowerCase(), { ip: match[1].toLowerCase(), mac: match[2].replace(/-/g, ":").toLowerCase(), state: match[3], interfaceName: "" });
+      }
+    } else {
+      const { stdout } = await execFileAsync("ip", ["-6", "neigh"], { timeout: 4000 });
+      for (const line of String(stdout || "").split(/\r?\n/)) {
+        const match = line.match(/^([0-9a-f:]+)\s+dev\s+(\S+)(?:\s+lladdr\s+([0-9a-f:]{17}))?.*?\b(REACHABLE|STALE|DELAY|PROBE|FAILED|INCOMPLETE)\b/i);
+        if (!match) continue;
+        found.set(match[1].toLowerCase(), { ip: match[1].toLowerCase(), mac: String(match[3] || ""), state: match[4].toUpperCase(), interfaceName: match[2] });
+      }
+    }
+  } catch {}
+  return Array.from(found.values());
+}
+
+export function enumerateInterfaces() {
+  const interfaces = os.networkInterfaces();
+  return Object.entries(interfaces).flatMap(([name, entries]) => (entries || []).map((entry) => ({
+    name, address: entry.address, family: entry.family, netmask: entry.netmask,
+    mac: entry.mac, internal: entry.internal, cidr: entry.cidr || null
+  })));
+}
+
+export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string }>> {
+  if (process.platform === "win32") return [];
+  try {
+    const { stdout } = await execFileAsync("lldpcli", ["show", "neighbors", "-f", "json"], { timeout: 3000, maxBuffer: 1024 * 1024 });
+    const data = JSON.parse(String(stdout || "{}"));
+    const result: Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string }> = [];
+    const interfaces = data?.lldp?.interface || {};
+    for (const [interfaceName, value] of Object.entries<any>(interfaces)) {
+      const neighbors = Array.isArray(value?.chassis) ? value.chassis : [];
+      for (const neighbor of neighbors) {
+        result.push({
+          interfaceName,
+          systemName: String(neighbor?.name?.[0]?.value || neighbor?.descr?.[0]?.value || ""),
+          portId: String(neighbor?.port?.[0]?.id?.value || ""),
+          chassisId: String(neighbor?.id?.value || "")
+        });
+      }
+    }
+    return result;
+  } catch { return []; }
+}
