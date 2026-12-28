@@ -144,4 +144,4 @@ async function refreshEndpointInventory({ serverUrl, agentId, agentKey }) {
   }
 }
 
-module.exports = { refreshEndpointInventory, __test: { HARDWARE_SCRIPT, SOFTWARE_SCRIPT } };
+module.exports = { refreshEndpointInventory, __test: { HARDWARE_SCRIPT, SOFTWARE_SCRIPT, collect, send } };
