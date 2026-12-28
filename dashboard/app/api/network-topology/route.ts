@@ -159,6 +159,34 @@ export async function GET() {
     }
   }
 
+  // SNMP bridge FDB rows are direct Layer-2 forwarding evidence, not IP/subnet inference.
+  for (const row of fdbRows) {
+    const switchIp = String(row.switch_ip || "");
+    if (!switchIp) continue;
+    let switchNode = nodes.find((node) => node.ip === switchIp || node.ips?.includes(switchIp));
+    if (!switchNode) {
+      const id = "snmp-switch:" + switchIp;
+      switchNode = { id, kind: "switch", label: String(row.switch_hostname || "SNMP switch"), ip: switchIp, confidence: 0.82, status: "unknown", agentManaged: false, evidence: ["snmp-bridge-forwarding-table"], diagnostics: { snmpFdb: "success" } };
+      nodes.push(switchNode);
+    }
+    const endpointMac = stableMacIdentity(String(row.endpoint_mac || ""));
+    if (!endpointMac) continue;
+    let endpointNode = nodes.find((node) => stableMacIdentity(node.mac || "") === endpointMac);
+    if (!endpointNode) {
+      const id = "device:mac:" + endpointMac;
+      endpointNode = { id, kind: "unknown", label: "Unmanaged " + endpointMac, mac: endpointMac, confidence: 0.78, status: "unknown", agentManaged: false, evidence: ["snmp-fdb-learned-mac"], diagnostics: { snmpFdb: "success" } };
+      nodes.push(endpointNode);
+    } else {
+      endpointNode.evidence = Array.from(new Set([...endpointNode.evidence, "snmp-fdb-learned-mac"]));
+    }
+    const vlanId = Number(row.vlan_id || 0);
+    edges.push({
+      id: "snmp-fdb:" + switchIp + ":" + endpointMac + ":" + Number(row.bridge_port || 0) + ":" + vlanId,
+      source: switchNode.id, target: endpointNode.id, relation: "snmp-fdb-port", confidence: 0.92,
+      evidence: ["bridge-port:" + row.bridge_port, row.source, ...(vlanId > 0 ? ["vlan:" + vlanId] : [])],
+      physical: true, vlanId: vlanId > 0 ? vlanId : null
+    });
+  }
   // LLDP supplies a direct-neighbor fact for the Dashboard host; unlike subnet membership this is a real adjacency observation.
   for (const neighbor of lldpNeighbors) {
     const stable = neighbor.chassisId || neighbor.systemName || neighbor.portId;
