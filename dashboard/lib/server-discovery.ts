@@ -765,8 +765,10 @@ export async function scanServerHost(ip: string) {
     const gatewayIps = new Set(await detectDefaultGatewayIps());
     const arp = version === 4 ? await getArpTable() : new Map<string,string>();
     const latencyMs = cfg.profile === "passive" ? null : await ping(ip);
+    if (state.cancelRequested) { state.progress.phase = "cancelled"; return { ok: false, cancelled: true, found: false }; }
     const tcpDiscovered = cfg.profile === "full" && latencyMs === null && !arp.has(ip)
       ? await tcpConnectDiscovery(ip) : false;
+    if (state.cancelRequested) { state.progress.phase = "cancelled"; return { ok: false, cancelled: true, found: false }; }
     const ipv6Neighbor = version === 6 ? (await getIpv6NeighborTable()).find((item) => item.ip.toLowerCase() === ip.toLowerCase()) : null;
     if (latencyMs === null && !arp.has(ip) && !tcpDiscovered && !ipv6Neighbor) {
       state.progress.phase = "completed";
@@ -775,6 +777,12 @@ export async function scanServerHost(ip: string) {
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
     await run("INSERT OR REPLACE INTO network_scan_run_ranges(run_id,subnet,status) VALUES(?,?,?)", [runId, "single-ip:" + ip, "running"]);
     const host = await describeHost(ip, latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscovered);
+    if (state.cancelRequested) {
+      await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", ["cancelled", runId, "single-ip:" + ip]);
+      await persistRunResult(runId, "cancelled", 0, 0, 0);
+      state.progress.phase = "cancelled";
+      return { ok: false, cancelled: true, found: false, runId };
+    }
     if (ipv6Neighbor && !host.mac) host.mac = ipv6Neighbor.mac;
     if (version === 6 && ipv6Neighbor) {
       host.method = "ipv6-neighbor" + (latencyMs === null ? "" : "+icmp") + (tcpDiscovered ? "+tcp-connect" : "");
