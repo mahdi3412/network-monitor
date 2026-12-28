@@ -624,6 +624,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
     const expired = () => state.cancelRequested || Date.now() > deadline;
 
     let discoveredHosts = 0;
+    const failedIps = new Set<string>();
     let scannedRanges = 0;
     let partial = false;
     for (const range of plan.ranges) {
