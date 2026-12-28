@@ -24,14 +24,35 @@ export async function GET() {
   if (!runs.length) return NextResponse.json({ currentRun: null, previousRun: null, newDevices: [], disappearedDevices: [], changedDevices: [] });
   const currentRun = runs[0];
   const previousRun = runs[1] || null;
-  const current = await all<Snapshot>(
-    "SELECT identity_key,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json FROM network_scan_host_snapshots WHERE run_id=? ORDER BY ip",
-    [currentRun.id]
+  if (!previousRun) {
+    return NextResponse.json({
+      currentRun: { id: currentRun.id, startedAt: currentRun.started_at, status: currentRun.status },
+      previousRun: null, newDevices: [], disappearedDevices: [], changedDevices: [],
+      note: "برای مقایسه، حداقل دو اسکن لازم است."
+    });
+  }
+
+  const [currentScopes, previousScopes, currentRaw, previousRaw] = await Promise.all([
+    all<{subnet:string;status:string}>("SELECT subnet,status FROM network_scan_run_ranges WHERE run_id=?", [currentRun.id]),
+    all<{subnet:string;status:string}>("SELECT subnet,status FROM network_scan_run_ranges WHERE run_id=?", [previousRun.id]),
+    all<Snapshot>("SELECT identity_key,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json FROM network_scan_host_snapshots WHERE run_id=? ORDER BY ip", [currentRun.id]),
+    all<Snapshot>("SELECT identity_key,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json FROM network_scan_host_snapshots WHERE run_id=? ORDER BY ip", [previousRun.id])
+  ]);
+  const previousCompleted = new Set(previousScopes.filter((item) => item.status === "success").map((item) => item.subnet));
+  const commonScopes = currentScopes.filter((item) => item.status === "success" && previousCompleted.has(item.subnet)).map((item) => item.subnet);
+  const isInCommonScope = (item: Snapshot) => commonScopes.some((scope) =>
+    scope.startsWith("single-ip:") ? item.ip === scope.slice("single-ip:".length) : item.subnet === scope
   );
-  const previous = previousRun ? await all<Snapshot>(
-    "SELECT identity_key,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json FROM network_scan_host_snapshots WHERE run_id=? ORDER BY ip",
-    [previousRun.id]
-  ) : [];
+  const current = currentRaw.filter(isInCommonScope);
+  const previous = previousRaw.filter(isInCommonScope);
+  if (!commonScopes.length) {
+    return NextResponse.json({
+      currentRun: { id: currentRun.id, startedAt: currentRun.started_at, status: currentRun.status },
+      previousRun: { id: previousRun.id, startedAt: previousRun.started_at, status: previousRun.status },
+      commonScopes: [], newDevices: [], disappearedDevices: [], changedDevices: [],
+      note: "دو اجرای اخیر محدوده کامل مشترکی ندارند؛ برای جلوگیری از اعلام آفلاین اشتباه، مقایسه انجام نشد."
+    });
+  }
 
   const currentByKey = new Map(current.map((item) => [item.identity_key, item]));
   const previousByKey = new Map(previous.map((item) => [item.identity_key, item]));
@@ -51,8 +72,7 @@ export async function GET() {
 
   return NextResponse.json({
     currentRun: { id: currentRun.id, startedAt: currentRun.started_at, status: currentRun.status },
-    previousRun: previousRun ? { id: previousRun.id, startedAt: previousRun.started_at, status: previousRun.status } : null,
-    newDevices, disappearedDevices, changedDevices,
-    note: previousRun ? null : "برای مقایسه، حداقل دو اسکن کامل یا ناقص لازم است."
+    previousRun: { id: previousRun.id, startedAt: previousRun.started_at, status: previousRun.status },
+    commonScopes, newDevices, disappearedDevices, changedDevices
   }, { headers: { "Cache-Control": "no-store" } });
 }
