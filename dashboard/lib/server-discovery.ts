@@ -463,7 +463,7 @@ async function scanRange(
         for (const result of tcpResults) if (result.open) { alive.push({ ip: result.ip, latencyMs: null }); tcpDiscoveredIps.add(result.ip); }
       }
     }
-    if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
+    if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true, errors }; continue; }
 
     const hostResults = await mapInBatches(
       alive,
@@ -540,9 +540,9 @@ async function scanRange(
       found += 1;
     }
     onProgress(probedCount, hosts.length);
-    if (expired()) return { found, partial: true };
+    if (expired()) return { found, partial: true, errors };
   }
-  return { found, partial: false };
+  return { found, partial: false, errors };
 }
 
 async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string) {
