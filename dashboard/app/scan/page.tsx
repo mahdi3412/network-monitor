@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Range = { subnet: string; hosts: number; source: string };
 type Plan = { enabled: boolean; profile: string; totalHosts: number; ranges: Range[]; skipped: Array<{subnet:string;reason:string}> };
-type Progress = { phase: string; currentRange: string | null; completedRanges: number; totalRanges: number; scannedHosts: number; totalHosts: number; discoveredHosts: number; percent: number };
+type Progress = { phase: string; currentRange: string | null; completedRanges: number; totalRanges: number; scannedHosts: number; totalHosts: number; discoveredHosts: number; errors: number; percent: number };
 type Run = { id: number; started_at: string; finished_at: string | null; status: string; scanned_ranges: number; discovered_hosts: number; skipped_ranges: number; error?: string | null };
 type ScanData = { scanning: boolean; progress: Progress; plan: Plan | null; recentRuns: Run[] };
 type Enumeration = {
@@ -137,7 +137,7 @@ export default function ScanPage() {
         {progress&&<div className="scan-progress-panel" aria-live="polite">
           <div className="scan-progress-heading"><strong>{scan?.scanning?"اسکن در حال اجرا":runLabel(progress.phase)}</strong><b>{progress.percent}%</b></div>
           <div className="scan-progress-track" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}><span style={{width:progress.percent+"%"}}/></div>
-          <div className="scan-progress-meta"><span>{progress.scannedHosts.toLocaleString("fa-IR")} / {progress.totalHosts.toLocaleString("fa-IR")} IP بررسی‌شده</span><span>{progress.discoveredHosts.toLocaleString("fa-IR")} دستگاه کشف‌شده</span><span>{progress.completedRanges} / {progress.totalRanges} Subnet تکمیل‌شده</span>{progress.currentRange&&<span dir="ltr">{progress.currentRange}</span>}</div>
+          <div className="scan-progress-meta"><span>{progress.scannedHosts.toLocaleString("fa-IR")} / {progress.totalHosts.toLocaleString("fa-IR")} IP بررسی‌شده</span><span>{progress.discoveredHosts.toLocaleString("fa-IR")} دستگاه کشف‌شده</span><span>خطاها: {progress.errors.toLocaleString("fa-IR")}</span><span>{progress.completedRanges} / {progress.totalRanges} Subnet تکمیل‌شده</span>{progress.currentRange&&<span dir="ltr">{progress.currentRange}</span>}</div>
         </div>}
         {message&&<p className="range-message">{message}</p>}
       </section>
