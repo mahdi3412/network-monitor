@@ -122,6 +122,23 @@ export default function ScanPage() {
       </section>
 
       <section className="scan-engine-card">
+        <div className="scan-engine-heading"><div><h2>محدودیت‌ها و زمان‌بندی اسکن</h2><p className="muted">کنترل نرخ، سقف درخواست‌ها و محدوده اسکن؛ مقادیر نهایی در سرور نیز محدودسازی می‌شوند.</p></div></div>
+        <div className="scan-advanced-grid">
+          <label><span>حداکثر میزبان در هر Subnet</span><input type="number" min={2} max={8190} value={settings.maxHostsPerRange} onChange={(event)=>setSettings(current=>({...current,maxHostsPerRange:Number(event.target.value)}))}/></label>
+          <label><span>حداکثر کل IP در هر اجرا</span><input type="number" min={2} max={65534} value={settings.maxTotalHosts} onChange={(event)=>setSettings(current=>({...current,maxTotalHosts:Number(event.target.value)}))}/></label>
+          <label><span>درخواست هم‌زمان</span><input type="number" min={1} max={64} value={settings.parallelPings} onChange={(event)=>setSettings(current=>({...current,parallelPings:Number(event.target.value)}))}/></label>
+          <label><span>مکث بین دسته‌ها (میلی‌ثانیه)</span><input type="number" min={0} max={5000} step={50} value={settings.batchDelayMs} onChange={(event)=>setSettings(current=>({...current,batchDelayMs:Number(event.target.value)}))}/></label>
+          <label><span>سقف زمان هر اجرا (دقیقه)</span><input type="number" min={1} max={240} value={settings.maxMinutes} onChange={(event)=>setSettings(current=>({...current,maxMinutes:Number(event.target.value)}))}/></label>
+          <label><span>فاصله اسکن خودکار (ثانیه)</span><input type="number" min={300} max={86400} step={60} value={settings.intervalSeconds} onChange={(event)=>setSettings(current=>({...current,intervalSeconds:Number(event.target.value)}))}/></label>
+        </div>
+        <div className="scan-advanced-toggles">
+          <label><input type="checkbox" checked={settings.enabled} onChange={(event)=>setSettings(current=>({...current,enabled:event.target.checked}))}/><span>فعال‌سازی اسکن خودکار دوره‌ای</span></label>
+          <label><input type="checkbox" checked={settings.includeRouted} onChange={(event)=>setSettings(current=>({...current,includeRouted:event.target.checked}))}/><span>افزودن Subnetهای پشت مسیریاب به Preview</span></label>
+        </div>
+        <p className="settings-help">اسکن خودکار به‌صورت پیش‌فرض خاموش است. فعال‌سازی شبکه‌های Routed فقط محدوده‌های قابل مسیریابی را به Preview اضافه می‌کند؛ سقف میزبان و محدودیت زمان همچنان اعمال می‌شوند. پس از تغییر، «ذخیره پروفایل» را بزنید.</p>
+      </section>
+
+      <section className="scan-engine-card">
         <div className="scan-engine-heading"><div><h2>Preview محدوده و اجرای اسکن</h2><p className="muted">قبل از اجرا، رنج‌ها و سقف تعداد IP را بررسی کنید.</p></div><span className={scan?.scanning?"settings-state enabled":"settings-state"}>{scan?.scanning?"در حال اسکن":"آماده اجرا"}</span></div>
         {loading&&!scan?<div className="empty-state">در حال دریافت Preview…</div>:<>
           <div className="scan-plan-meta"><span>مجموع IP: {plan?.totalHosts||0}</span><span>پروفایل: {plan?.profile||settings.profile}</span><span>شبکه‌های مسیریابی‌شده: {plan?.ranges.filter(item=>item.source==="routed").length||0}</span></div>
