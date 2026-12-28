@@ -141,7 +141,7 @@ export default function TopologyPage() {
 
       <section className="topology-canvas-card">
         <div className="topology-section-heading"><div><h2>نمای ارتباطات منطقی</h2><p className="muted">خطوط عضویت شبکه و مسیر پیش‌فرض را نشان می‌دهند؛ اتصال فیزیکی حدس زده نمی‌شود.</p></div><span className="muted">به‌روزرسانی: {faDate(data?.generatedAt)}</span></div>
-        {loading && !data ? <div className="empty-state">در حال ساخت نقشه شبکه…</div> : subnets.length ? (
+        {loading && !data ? <div className="empty-state">در حال ساخت نقشه شبکه…</div> : (subnets.length || unmappedDevices.length) ? (
           <div className="topology-scroll">
             <svg viewBox={`0 0 ${positioned.width} ${positioned.height}`} role="img" aria-label="Network topology map" className="topology-svg">
               <defs><filter id="node-shadow"><feDropShadow dx="0" dy="2" stdDeviation="3" floodOpacity=".18" /></filter></defs>
