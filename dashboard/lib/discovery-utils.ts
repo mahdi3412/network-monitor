@@ -141,12 +141,15 @@ export function parseServiceBanner(name: string, port: number, value: string): S
   let product = "";
   let version = "";
   if (name.toUpperCase() === "SSH") {
-    const match = banner.match(/^SSH-\d(?:\.\d)?-([^_\s]+)(?:_([^\s]+))?/i);
-    if (match) {
-      product = match[1].replace(/_/g, " ");
-      version = match[2] || "";
-    }
-  } else {
+    const token = banner.match(/^SSH-\d(?:\.\d)?-([^\s]+)/i)?.[1] || "";
+    const parts = token.split("_");
+    const last = parts[parts.length - 1] || "";
+    if (parts.length > 1 && /^\d/.test(last)) {
+      product = parts.slice(0, -1).join(" ");
+      version = last;
+    } else {
+      product = token.replace(/_/g, " ");
+    }  } else {
     const server = banner.match(/^Server:\s*([^\r\n]+)/im)?.[1]?.trim() || "";
     const match = server.match(/^([A-Za-z][A-Za-z0-9._-]*)\/([0-9][A-Za-z0-9._+-]*)/);
     if (match) { product = match[1]; version = match[2]; }
