@@ -406,11 +406,11 @@ export default function Home() {
   }
 
   return (
-    <main className="shell">
+    <main className="shell" id="overview">
       <div className="topbar">
         <div className="brand">
-          <h1>Network Monitor</h1><a className="refresh" href="/clients">مدیریت کلاینت‌ها و Inventory</a>
-          <p>مرکز مانیتورینگ کلاینت‌ها و اعضای شبکه</p>
+          <h1>نمای کلی شبکه</h1><a className="refresh" href="/clients">مدیریت کلاینت‌ها</a>
+          <p>نمای زندهٔ وضعیت کلاینت‌ها، دستگاه‌های کشف‌شده و سلامت سرویس</p>
         </div>
         <button className="refresh" onClick={load}>
           {loading ? "در حال بروزرسانی..." : "بروزرسانی"}
@@ -500,7 +500,7 @@ export default function Home() {
           </div>
         ) : (
           <>
-            <div className="range-settings">
+            <div className="range-settings" id="scan">
               <div>
                 <h3>رنج‌های IP برای اسکن سرور</h3>
                 <p className="muted">هر رنج را در یک خط وارد کن، مثال: 192.168.103.0/24</p>
@@ -523,7 +523,7 @@ export default function Home() {
               {rangeMessage && <p className="range-message">{rangeMessage}</p>}
             </div>
 
-            <div className="ad-status-card">
+            <div className="ad-status-card" id="directory">
               <div>
                 <h3>Active Directory</h3>
                 <p className="muted">
