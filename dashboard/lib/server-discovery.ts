@@ -383,6 +383,23 @@ async function scanRange(
 
     const now = new Date().toISOString();
     for (const host of hosts) {
+      const previous = await all<{ last_seen: string }>(
+        "SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
+        [SERVER_ID, host.ip]
+      );
+      const previousSeen = previous[0]?.last_seen ? new Date(previous[0].last_seen).getTime() : 0;
+      const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
+      if (!previous.length) {
+        await run(
+          "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          ["device_discovered", "info", "دستگاه جدید در شبکه کشف شد", [host.hostname || host.ip, host.mac ? "MAC: " + host.mac : "", "Subnet: " + subnet].filter(Boolean).join(" · "), SERVER_ID, host.ip, now]
+        );
+      } else if (previousSeen > 0 && Date.now() - previousSeen >= returnThresholdMs) {
+        await run(
+          "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+          ["device_returned", "warning", "دستگاه پس از غیبت دوباره مشاهده شد", [host.hostname || host.ip, "Subnet: " + subnet].join(" · "), SERVER_ID, host.ip, now]
+        );
+      }
       await run(UPSERT_HOST, [
         SERVER_ID, host.ip, host.hostname, host.username, host.mac, "server", subnet, host.method,
         JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now, now, now
@@ -470,6 +487,10 @@ export async function scanServerNetworks() {
     };
   } catch (error) {
     if (runId !== null) await persistRunResult(runId, "error", 0, 0, 0, error).catch(() => {});
+    await run(
+      "INSERT INTO network_events(event_type,severity,title,description,agent_id,created_at) VALUES(?,?,?,?,?,?)",
+      ["scan_failed", "critical", "اسکن شبکه با خطا متوقف شد", error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500), SERVER_ID, new Date().toISOString()]
+    ).catch(() => {});
     state.progress.phase = "error";
     state.progress.currentRange = null;
     console.error("server network discovery failed", error);
