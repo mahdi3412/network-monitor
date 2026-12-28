@@ -208,6 +208,20 @@ export default function Home() {
     [ranges, hosts]
   );
 
+  const topologyGroups = useMemo(() => subnets.map((network) => {
+    const devices = hosts
+      .filter((host) => host.subnet === network)
+      .sort((a, b) => (a.status === "online" ? 0 : a.status === "recent" ? 1 : 2) - (b.status === "online" ? 0 : b.status === "recent" ? 1 : 2));
+    return {
+      subnet: network,
+      total: devices.length,
+      online: devices.filter((host) => host.status === "online").length,
+      recent: devices.filter((host) => host.status === "recent").length,
+      offline: devices.filter((host) => host.status === "offline").length,
+      devices: devices.slice(0, 16)
+    };
+  }), [subnets, hosts]);
+
   const filteredHosts = useMemo(() => {
     const q = query.toLowerCase();
     return hosts.filter((h) => {
@@ -734,6 +748,29 @@ export default function Home() {
               <span><strong>MAC</strong> شناسه سخت‌افزاری کارت شبکه است؛ برای رنج‌های پشت روتر معمولاً از خود سرور قابل مشاهده نیست.</span>
               <span><strong>Method</strong> مشخص می‌کند IP با ICMP، ARP یا TCP پیدا شده است.</span>
             </div>
+
+            <section className="topology-panel" id="topology">
+              <div className="topology-heading">
+                <div><h3>نقشه منطقی شبکه</h3><p className="muted">نمای گروه‌بندی دستگاه‌های کشف‌شده بر اساس Subnet؛ خطوط و گروه‌ها توپولوژی فیزیکی یا اتصال مستقیم را ادعا نمی‌کنند.</p></div>
+                <div className="topology-legend"><span><i className="online-dot" /> آنلاین</span><span><i className="recent-dot" /> اخیر</span><span><i className="offline-dot" /> آفلاین</span></div>
+              </div>
+              <div className="topology-server"><span className="topology-server-icon">N</span><div><b>Network Monitor Server</b><small>نقطه اجرای اسکن شبکه</small></div></div>
+              <div className="topology-connector" aria-hidden="true" />
+              {topologyGroups.length ? <div className="topology-grid">{topologyGroups.map((group) => (
+                <article className="topology-subnet" key={group.subnet}>
+                  <header><div><b dir="ltr">{group.subnet}</b><small>{group.total.toLocaleString("fa-IR")} دستگاه ثبت‌شده</small></div><span className="topology-online-count">{group.online.toLocaleString("fa-IR")} آنلاین</span></header>
+                  <div className="topology-counts"><span>اخیر: {group.recent}</span><span>آفلاین: {group.offline}</span></div>
+                  <div className="topology-devices">{group.devices.map((device) => (
+                    <div className={"topology-device " + device.status} key={device.agent_id + ":" + device.ip} title={`${device.ip} · ${device.hostname || "بدون نام"}`}>
+                      <i />
+                      <span dir="ltr">{device.hostname || device.ip}</span>
+                      <small dir="ltr">{device.hostname ? device.ip : device.device_type || "unknown"}</small>
+                    </div>
+                  ))}</div>
+                  {group.total > group.devices.length && <small className="topology-more">و {group.total - group.devices.length} دستگاه دیگر در فهرست موجود است.</small>}
+                </article>
+              ))}</div> : <div className="topology-empty">هنوز دستگاهی از اسکن شبکه ثبت نشده است. ابتدا یک رنج معتبر تعریف و اسکن را اجرا کنید.</div>}
+            </section>
 
             <div className="range-health">
               <div className="inventory-summary">
