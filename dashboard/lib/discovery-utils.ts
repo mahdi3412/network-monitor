@@ -179,6 +179,10 @@ export function parseServiceBanner(name: string, port: number, value: string): S
     const release = banner.match(/vendorVersion[:=]\s*([^\r\n]+)/i)?.[1]?.trim();
     if (vendor) product = vendor;
     if (release) version = release;
+  } else if (service === "SIP") {
+    const server = banner.match(/^(?:Server|User-Agent):\s*([^\r\n]+)/im)?.[1]?.trim() || "";
+    const match = server.match(/^(Asterisk|FreeSWITCH|Kamailio|OpenSIPS|Cisco[^\s]*|Mitel[^\s]*)(?:[ /_-]+([0-9][\w.+-]*))?/i);
+    if (match) { product = match[1]; version = match[2] || ""; }
   }
   return { name, port, product, version, banner: banner.slice(0, 160) };
 }
