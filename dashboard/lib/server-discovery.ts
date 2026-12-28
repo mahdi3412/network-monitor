@@ -728,6 +728,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       cancelled
     };
   } catch (error) {
+    state.progress.errors += 1;
     if (runId !== null) await persistRunResult(runId, "error", 0, 0, 0, error).catch(() => {});
     await run(
       "INSERT INTO network_events(event_type,severity,title,description,agent_id,created_at) VALUES(?,?,?,?,?,?)",
