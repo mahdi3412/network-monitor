@@ -29,6 +29,13 @@ type TopologyEdge = {
   confidence: number; evidence: string[]; physical: boolean;
 };
 
+function normalizeUnicastMac(value: string): string {
+  const normalized = String(value || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+  if (normalized.length !== 12 || /^0+$/.test(normalized) || /^f+$/.test(normalized)) return "";
+  const first = parseInt(normalized.slice(0, 2), 16);
+  if (first & 1) return "";
+  return normalized.match(/.{2}/g)!.join(":");
+}
 function parseJson(value: string | null, fallback: any) {
   try { return value ? JSON.parse(value) : fallback; } catch { return fallback; }
 }
@@ -177,7 +184,7 @@ export async function GET() {
   for (const node of nodes) {
     if (node.kind === "server" || node.kind === "subnet") continue;
     for (const ip of [node.ip, ...(node.ips || [])]) if (ip) nodeByIp.set(ip, node.id);
-    const mac = stableMacIdentity(node.mac || "");
+    const mac = normalizeUnicastMac(node.mac || "");
     if (mac) nodeByMac.set(mac, node.id);
     if (node.label) nodeByName.set(node.label.trim().toLowerCase(), node.id);
   }
@@ -223,7 +230,7 @@ export async function GET() {
   for (const port of switchPorts) {
     const switchNode = switchNodeByIp.get(port.switch_ip);
     if (!switchNode) continue;
-    const stableMac = stableMacIdentity(port.mac || "");
+    const stableMac = normalizeUnicastMac(port.mac || "");
     if (!stableMac) continue;
     let endpointNode = nodeByMac.get(stableMac);
     if (!endpointNode) {
@@ -236,7 +243,7 @@ export async function GET() {
       nodeByMac.set(stableMac, endpointNode);
     }
     const portLabel = port.port_name || "Bridge port " + port.bridge_port;
-    const evidence = ["SNMP FDB", "port:" + portLabel, "bridge-port:" + port.bridge_port];
+    const evidence = ["SNMP FDB", "port:" + portLabel, "bridge-port:" + port.bridge_port, "observedAt:" + port.observed_at];
     if (port.if_index !== null) evidence.push("ifIndex:" + port.if_index);
     if (port.vlan_id > 0) evidence.push("vlan:" + port.vlan_id);
     edges.push({
@@ -256,7 +263,7 @@ export async function GET() {
   for (const neighbor of switchNeighbors) {
     const source = switchNodeByIp.get(neighbor.switch_ip);
     if (!source) continue;
-    const chassisMac = stableMacIdentity(neighbor.remote_chassis_id);
+    const chassisMac = normalizeUnicastMac(neighbor.remote_chassis_id);
     const normalizedName = neighbor.remote_system_name.trim().toLowerCase();
     let target = (chassisMac && nodeByMac.get(chassisMac)) || (normalizedName && nodeByName.get(normalizedName)) || "";
     const identity = chassisMac || normalizedName || [neighbor.switch_ip, neighbor.protocol, neighbor.local_port, neighbor.remote_port_id].join(":");
