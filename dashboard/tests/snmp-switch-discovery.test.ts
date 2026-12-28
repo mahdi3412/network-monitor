@@ -41,7 +41,7 @@ test("Q-BRIDGE FDB ID is translated through dot1qVlanFdbId instead of assumed to
     vlanFdb: [vb("1.3.6.1.2.1.17.7.1.2.2.1.2.1001.0.17.34.51.68.85", "8", 0x02)],
     vlanFdbIds: [vb("1.3.6.1.2.1.17.7.1.4.2.1.3.20", "1001", 0x02)],
     vlanNames: [vb("1.3.6.1.2.1.17.7.1.4.3.1.1.20", "Voice")],
-    lldpChassis: [], lldpNames: [], lldpPorts: [], lldpDescriptions: [],
+    lldpLocalPortDescriptions: [], lldpChassis: [], lldpNames: [], lldpPorts: [], lldpDescriptions: [],
     cdpNames: [], cdpPorts: [], cdpPlatforms: []
   });
   assert.equal(result.ports[0].vlanId, 20);
