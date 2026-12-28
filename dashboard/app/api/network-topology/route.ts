@@ -182,9 +182,11 @@ export async function GET() {
     }
     const endpointMac = normalizeMacAddress(String(row.endpoint_mac || ""));
     if (!endpointMac) continue;
-    let endpointNode = nodes.find((node) => normalizeMacAddress(node.mac || "") === endpointMac);
+    const vlanId = Number(row.vlan_id || 0);
+    const stableEndpointMac = stableMacIdentity(endpointMac);
+    let endpointNode = stableEndpointMac ? nodes.find((node) => stableMacIdentity(node.mac || "") === stableEndpointMac) : undefined;
     if (!endpointNode) {
-      const id = "device:mac:" + endpointMac;
+      const id = stableEndpointMac ? "device:mac:" + stableEndpointMac : "device:fdb:" + switchIp + ":" + vlanId + ":" + endpointMac;
       const vendor = lookupMacVendor(endpointMac);
       const classification = classifyDevice({ mac: endpointMac, vendor });
       endpointNode = { id, kind: classification.deviceType, label: "Unmanaged " + endpointMac, mac: endpointMac, vendor: vendor || undefined, confidence: classification.confidence, status: "unknown", agentManaged: false, evidence: ["snmp-fdb-learned-mac", ...classification.evidence], diagnostics: { snmpFdb: "success" } };
@@ -192,7 +194,6 @@ export async function GET() {
     } else {
       endpointNode.evidence = Array.from(new Set([...endpointNode.evidence, "snmp-fdb-learned-mac"]));
     }
-    const vlanId = Number(row.vlan_id || 0);
     const observedAt = String(row.observed_at || "");
     const fresh = observedAt ? Date.now() - Date.parse(observedAt) <= Math.max(60 * 60 * 1000, config.intervalSeconds * 4000) : false;
     edges.push({
