@@ -7,11 +7,9 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 let memo: { at: number; body: string } | null = null;
+let pending: Promise<string> | null = null;
 
-export async function GET() {
-  if (memo && Date.now() - memo.at < 30_000) {
-    return new NextResponse(memo.body, { headers: { "Cache-Control": "no-store", "Content-Type": "application/json" } });
-  }
+async function collectEnumeration() {
   const [interfaces, ranges, gateways, ipv6Neighbors, lldpNeighbors, dhcp] = await Promise.all([
     Promise.resolve(enumerateInterfaces()),
     detectServerRanges(),
@@ -20,7 +18,7 @@ export async function GET() {
     getLldpNeighbors(),
     getDhcpLeases()
   ]);
-  const body = {
+  return JSON.stringify({
     generatedAt: new Date().toISOString(),
     interfaces: interfaces.filter((item) => !item.internal),
     ipv4: { onLink: ranges.onLink, routed: ranges.routed, defaultGateways: gateways },
@@ -34,9 +32,21 @@ export async function GET() {
     limitations: [
       "DHCP فقط با متغیرهای NETWORK_DHCP_SERVER و NETWORK_DHCP_SCOPE و دسترسی مجاز حساب سرویس خوانده می‌شود؛ در غیر این صورت غیرفعال است.",
       "IPv6 فعلاً از جدول Neighbor سیستم‌عامل خوانده می‌شود و اسکن فعال کل Prefix انجام نمی‌شود.",
-      "LLDP فقط در صورت دسترسی ابزار بومی Windows یا lldpcli در Linux گزارش می‌شود."
+      "LLDP/CDP فقط در صورت دسترسی ابزار بومی Windows یا lldpcli در Linux گزارش می‌شود."
     ]
-  };
-  memo = { at: Date.now(), body: JSON.stringify(body) };
-  return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
+  });
+}
+
+export async function GET() {
+  if (memo && Date.now() - memo.at < 30_000) {
+    return new NextResponse(memo.body, { headers: { "Cache-Control": "no-store", "Content-Type": "application/json" } });
+  }
+  if (!pending) pending = collectEnumeration();
+  try {
+    const body = await pending;
+    memo = { at: Date.now(), body };
+    return new NextResponse(body, { headers: { "Cache-Control": "no-store", "Content-Type": "application/json" } });
+  } finally {
+    pending = null;
+  }
 }
