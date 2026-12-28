@@ -107,7 +107,9 @@ export async function GET() {
     const isGateway = allIps.some((ip) => gatewaySet.has(ip));
     const agentManaged = matchingClients.length > 0 || group.some((item) => item.agent_id !== "__server__");
     const agentClassification = agentClient ? classifyDevice({ directoryOperatingSystem: String(agentClient.os || ""), hostname: String(agentClient.hostname || ""), mac: String(agentClient.mac || "") }) : null;
-    const type = isGateway ? "router" : String(primary.device_type && primary.device_type !== "unknown" ? primary.device_type : agentClassification?.deviceType || "unknown");
+    const storedType = String(primary.device_type || "unknown");
+    const normalizedType = storedType === "gateway" ? "router" : storedType === "windows" ? "workstation" : storedType === "linux-or-network" ? "unknown" : storedType;
+    const type = isGateway ? "router" : normalizedType !== "unknown" ? normalizedType : agentClassification?.deviceType || "unknown";
     const services = Array.from(new Set(group.flatMap((item) => parseJson(item.services, []))));
     const diagnostics = group.reduce<Record<string,string>>((acc,item) => {
       const parsed = parseJson(item.evidence_json, {});
