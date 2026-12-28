@@ -346,7 +346,7 @@ function readBer(packet: Buffer, offset: number) {
   return { tag, length, valueStart, next, value: packet.subarray(valueStart, next) };
 }
 
-function decodeOid(bytes: Buffer): number[] {
+export function decodeSnmpOid(bytes: Buffer): number[] {
   const encoded: number[] = [];
   let value = 0;
   for (const byte of bytes) {
@@ -379,7 +379,7 @@ function parseSnmpBindings(packet: Buffer): SnmpBinding[] {
     const oid = readBer(packet, binding.valueStart);
     const value = oid && readBer(packet, oid.next);
     if (!oid || oid.tag !== 0x06 || !value) break;
-    result.push({ oid: decodeOid(oid.value), tag: value.tag, value: value.value });
+    result.push({ oid: decodeSnmpOid(oid.value), tag: value.tag, value: value.value });
     offset = binding.next;
   }
   return result;
