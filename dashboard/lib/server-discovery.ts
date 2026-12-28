@@ -7,6 +7,7 @@ import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./net
 import { detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, planRanges, scanConfig, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
+import { mergeProbeResultsWithArp } from "./discovery-utils";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
 //  - passive: فقط جدول ARP و DNS (هیچ بسته‌ای به میزبان‌ها فرستاده نمی‌شود)
@@ -86,13 +87,14 @@ async function getArpTable() {
       for (const line of String(stdout || "").split(/\r?\n/)) {
         const parts = line.trim().split(/\s+/);
         if (parts.length < 3 || !/^\d+\.\d+\.\d+\.\d+$/.test(parts[0])) continue;
+        if (parts[2].toLowerCase() !== "dynamic") continue;
         if (!/^[0-9a-f]{2}([-:][0-9a-f]{2}){5}$/i.test(parts[1])) continue;
         result.set(parts[0], parts[1].replace(/-/g, ":").toLowerCase());
       }
     } else {
       const { stdout } = await execFileAsync("ip", ["neigh"], { timeout: 3000 });
       for (const line of String(stdout || "").split(/\r?\n/)) {
-        const match = line.match(/^(\d+\.\d+\.\d+\.\d+) .* lladdr ([0-9a-f:]{17})\b/i);
+        const match = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+.*?lladdr\s+([0-9a-f:]{17})\s+(?:router\s+)?(REACHABLE|STALE|DELAY|PROBE)\b/i);
         if (match) result.set(match[1], match[2].toLowerCase());
       }
     }
@@ -361,18 +363,19 @@ async function scanRange(
 
     let alive: Array<{ ip: string; latencyMs: number | null }>;
     let probedCount = chunk.length;
+    let arp = new Map<string, string>();
     if (cfg.profile === "passive") {
-      const known = await getArpTable();
-      alive = chunk.filter((ip) => known.has(ip)).map((ip) => ({ ip, latencyMs: null }));
+      arp = await getArpTable();
+      alive = chunk.filter((ip) => arp.has(ip)).map((ip) => ({ ip, latencyMs: null }));
     } else {
       const results = await mapInBatches(chunk, cfg.parallelPings, cfg.batchDelayMs, async (ip) => ({ ip, latencyMs: await ping(ip) }), expired);
       probedCount = results.length;
-      alive = results.filter((item) => item.latencyMs !== null);
+      // Ping can populate ARP even when ICMP is filtered; use that neighbour evidence too.
+      arp = await getArpTable();
+      alive = mergeProbeResultsWithArp(results, arp);
     }
     if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
 
-    // ping جدول ARP را تازه می‌کند؛ بعد از پروب خوانده می‌شود
-    const arp = await getArpTable();
     const hosts = await mapInBatches(
       alive,
       Math.max(2, Math.floor(cfg.parallelPings / 2)),
