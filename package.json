@@ -13,7 +13,7 @@
     "build:agent": "npm --prefix client ci && npm --prefix client run build",
     "backup": "node dashboard/scripts/backup.mjs",
     "lint": "next lint dashboard",
-    "test": "node --experimental-strip-types --no-warnings --import ./dashboard/tests/register.mjs --test \"dashboard/tests/*.test.ts\""
+    "test": "node --experimental-strip-types --no-warnings --import ./dashboard/tests/register.mjs --test --test-concurrency=1 \"dashboard/tests/*.test.ts\""
   },
   "dependencies": {
     "electron": "^45.8.2",
