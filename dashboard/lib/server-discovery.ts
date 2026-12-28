@@ -496,7 +496,7 @@ async function scanRange(
     const hosts = hostResults.flatMap((item) => item.host ? [item.host] : []);
 
     // Walk only confidently identified SNMP switches, with strict per-run device and row caps.
-    const switchHosts = hosts.filter((host) => host.deviceType === "switch" && host.diagnostics.snmp === "success").slice(0, 16);
+    const switchHosts = hosts.filter((host) => host.deviceType === "switch" && !["disabled", "skipped", "unsupported"].includes(host.diagnostics.snmp || "")).slice(0, 16);
     const fdbResults = await mapInBatches(
       switchHosts, 2, cfg.batchDelayMs,
       async (host) => ({ host, rows: await walkSnmpBridgeFdb(host.ip, 128, expired) }),
