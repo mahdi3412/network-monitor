@@ -9,7 +9,7 @@ import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan 
 import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, stableMacIdentity } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
-import { discoverMdns, discoverSsdp, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
+import { discoverMdns, discoverSsdp, getDhcpLeases, getIpv6NeighborTable, walkSnmpBridgeFdb, type DhcpLease } from "./local-discovery";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
  //  - passive: جدول ARP/DNS و IPv6 Neighbor Cache؛ DHCP Lease فقط در صورت تنظیم مجاز
@@ -494,6 +494,23 @@ async function scanRange(
     state.progress.errors += batchErrors;
     failedIps.push(...hostResults.filter((item) => item.error).map((item) => item.ip));
     const hosts = hostResults.flatMap((item) => item.host ? [item.host] : []);
+
+    // Walk only confidently identified SNMP switches, with strict per-run device and row caps.
+    const switchHosts = hosts.filter((host) => host.deviceType === "switch" && host.diagnostics.snmp === "success").slice(0, 16);
+    const fdbResults = await mapInBatches(
+      switchHosts, 2, cfg.batchDelayMs,
+      async (host) => ({ host, rows: await walkSnmpBridgeFdb(host.ip, 128, expired) }),
+      expired
+    );
+    for (const result of fdbResults) {
+      result.host.diagnostics.snmpFdb = result.rows.length ? "success" : expired() ? "cancelled-or-timeout" : "empty-or-unsupported";
+      if (result.rows.length) result.host.evidence.push("snmp-bridge-forwarding-table");
+      const observedAt = new Date().toISOString();
+      for (const row of result.rows) {
+        await run("INSERT OR REPLACE INTO network_switch_fdb(run_id,switch_ip,switch_hostname,switch_mac,endpoint_mac,bridge_port,vlan_id,source,observed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          [runId, result.host.ip, result.host.hostname, result.host.mac, row.mac, row.port, row.vlanId || 0, row.source, observedAt]);
+      }
+    }
 
     const now = new Date().toISOString();
     for (const host of hosts) {
