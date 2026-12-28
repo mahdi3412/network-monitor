@@ -62,6 +62,14 @@ type NetworkHost = {
   status: "online" | "recent" | "offline";
 };
 
+type ScanProgress = {
+  phase: string; currentRange: string | null; completedRanges: number; totalRanges: number;
+  scannedHosts: number; totalHosts: number; discoveredHosts: number; percent: number;
+};
+type ScanRun = {
+  id: number; started_at: string; finished_at: string | null; status: string;
+  scanned_ranges: number; discovered_hosts: number; skipped_ranges: number; error: string | null;
+};
 type NetworkRange = {
   subnet: string;
   source: string;
@@ -91,6 +99,8 @@ export default function Home() {
   const [rangeMessage, setRangeMessage] = useState("");
   const [savingRanges, setSavingRanges] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
+  const [scanRuns, setScanRuns] = useState<ScanRun[]>([]);
   const [query, setQuery] = useState("");
   const [subnet, setSubnet] = useState("all");
   const [method, setMethod] = useState("all");
@@ -123,7 +133,12 @@ export default function Home() {
       if (clientsResponse.ok) setClients(await clientsResponse.json());
       if (hostsResponse.ok) setHosts(await hostsResponse.json());
       if (rangesResponse.ok) setRanges(await rangesResponse.json());
-      if (scanResponse.ok) setScanning(Boolean((await scanResponse.json()).scanning));
+      if (scanResponse.ok) {
+        const scanData = await scanResponse.json();
+        setScanning(Boolean(scanData.scanning));
+        setScanProgress(scanData.progress || null);
+        setScanRuns(Array.isArray(scanData.recentRuns) ? scanData.recentRuns : []);
+      }
     } finally {
       setLoading(false);
     }
@@ -531,6 +546,41 @@ export default function Home() {
                 <span className="muted">{configuredRangeCount} رنج تنظیم‌شده · {scanning ? "اسکن در حال انجام است" : "اسکن متوقف است"}</span>
               </div>
               {rangeMessage && <p className="range-message">{rangeMessage}</p>}
+              {scanProgress && (
+                <div className="scan-progress-panel" aria-live="polite">
+                  <div className="scan-progress-heading">
+                    <strong>{scanning ? "اسکن در حال اجرا" : scanProgress.phase === "completed" ? "آخرین اسکن تکمیل شد" : scanProgress.phase === "cancelled" ? "اسکن متوقف شد" : scanProgress.phase === "timed-out" ? "اسکن به سقف زمانی رسید" : scanProgress.phase === "error" ? "خطای اسکن" : "وضعیت آخرین اسکن"}</strong>
+                    <b>{scanning ? `${scanProgress.percent}%` : `${scanProgress.discoveredHosts} دستگاه`}</b>
+                  </div>
+                  <div className="scan-progress-track" role="progressbar" aria-valuenow={scanProgress.percent} aria-valuemin={0} aria-valuemax={100}>
+                    <span style={{ width: `${scanProgress.percent}%` }} />
+                  </div>
+                  <div className="scan-progress-meta">
+                    <span>{scanProgress.scannedHosts.toLocaleString("fa-IR")} از {scanProgress.totalHosts.toLocaleString("fa-IR")} آدرس بررسی‌شده</span>
+                    <span>{scanProgress.completedRanges.toLocaleString("fa-IR")} از {scanProgress.totalRanges.toLocaleString("fa-IR")} رنج تکمیل‌شده</span>
+                    {scanProgress.currentRange && <span dir="ltr">در حال بررسی: {scanProgress.currentRange}</span>}
+                  </div>
+                </div>
+              )}
+              {!!scanRuns.length && (
+                <details className="scan-history">
+                  <summary>تاریخچه ۱۰ اسکن اخیر</summary>
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead><tr><th>شروع</th><th>وضعیت</th><th>رنج</th><th>دستگاه کشف‌شده</th><th>پایان</th></tr></thead>
+                      <tbody>{scanRuns.map((run) => (
+                        <tr key={run.id}>
+                          <td>{faDate(run.started_at)}</td>
+                          <td>{run.status === "success" ? "موفق" : run.status === "partial" ? "ناقص" : run.status === "cancelled" ? "لغوشده" : run.status === "running" ? "درحال اجرا" : "خطا"}</td>
+                          <td>{run.scanned_ranges}</td>
+                          <td>{run.discovered_hosts}</td>
+                          <td>{faDate(run.finished_at)}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
             </div>
 
             <div className="ad-status-card" id="directory">

@@ -19,13 +19,29 @@ const SERVER_ID = "__server__";
 const CHUNK = 64;
 
 // وضعیت در globalThis تا با HMR در حالت dev دو اسکن هم‌زمان اجرا نشود
+type ScanProgress = {
+  phase: "idle" | "planning" | "scanning" | "completed" | "cancelled" | "timed-out" | "error";
+  currentRange: string | null;
+  completedRanges: number;
+  totalRanges: number;
+  scannedHosts: number;
+  totalHosts: number;
+  discoveredHosts: number;
+  percent: number;
+};
+const emptyProgress = (): ScanProgress => ({
+  phase: "idle", currentRange: null, completedRanges: 0, totalRanges: 0,
+  scannedHosts: 0, totalHosts: 0, discoveredHosts: 0, percent: 0
+});
 const state = ((globalThis as any).__networkMonitorScan ??= {
-  scanning: false, startedAt: null, cancelRequested: false
+  scanning: false, startedAt: null, cancelRequested: false, progress: emptyProgress()
 }) as {
   scanning: boolean;
   startedAt: string | null;
   cancelRequested: boolean;
+  progress: ScanProgress;
 };
+state.progress ??= emptyProgress();
 
 const tcpPorts = [
   { port: 445, name: "SMB" },
@@ -325,7 +341,13 @@ async function loadDirectoryByIp(): Promise<DirectoryByIp> {
   return result;
 }
 
-async function scanRange(subnet: string, cfg: ScanConfig, directoryByIp: DirectoryByIp, expired: () => boolean) {
+async function scanRange(
+  subnet: string,
+  cfg: ScanConfig,
+  directoryByIp: DirectoryByIp,
+  expired: () => boolean,
+  onProgress: (scanned: number, found: number) => void
+) {
   const info = cidrInfo(subnet);
   if (!info) return { found: 0, partial: false };
 
@@ -345,7 +367,7 @@ async function scanRange(subnet: string, cfg: ScanConfig, directoryByIp: Directo
       const results = await mapInBatches(chunk, cfg.parallelPings, cfg.batchDelayMs, async (ip) => ({ ip, latencyMs: await ping(ip) }), expired);
       alive = results.filter((item) => item.latencyMs !== null);
     }
-    if (!alive.length) continue;
+    if (!alive.length) { onProgress(chunk.length, 0); continue; }
 
     // ping جدول ARP را تازه می‌کند؛ بعد از پروب خوانده می‌شود
     const arp = await getArpTable();
@@ -365,6 +387,7 @@ async function scanRange(subnet: string, cfg: ScanConfig, directoryByIp: Directo
       ]);
       found += 1;
     }
+    onProgress(chunk.length, hosts.length);
   }
   return { found, partial: false };
 }
@@ -377,6 +400,7 @@ export async function scanServerNetworks() {
   state.scanning = true;
   state.cancelRequested = false;
   state.startedAt = new Date().toISOString();
+  state.progress = { ...emptyProgress(), phase: "planning" };
   planCache = null;
   let runId: number | null = null;
 
@@ -384,6 +408,10 @@ export async function scanServerNetworks() {
     await initDb();
     const cfg = scanConfig();
     const plan = await buildPlan(cfg);
+    state.progress = {
+      ...emptyProgress(), phase: "scanning", totalRanges: plan.ranges.length,
+      totalHosts: plan.totalHosts
+    };
     const directoryByIp = await loadDirectoryByIp();
 
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
@@ -409,8 +437,16 @@ export async function scanServerNetworks() {
         break;
       }
       scannedRanges += 1;
-      const result = await scanRange(range.subnet, cfg, directoryByIp, expired);
+      state.progress.currentRange = range.subnet;
+      const result = await scanRange(range.subnet, cfg, directoryByIp, expired, (scanned, found) => {
+        state.progress.scannedHosts += scanned;
+        state.progress.discoveredHosts += found;
+        state.progress.percent = state.progress.totalHosts
+          ? Math.min(100, Math.round(state.progress.scannedHosts / state.progress.totalHosts * 100))
+          : 100;
+      });
       discoveredHosts += result.found;
+      if (!result.partial) state.progress.completedRanges += 1;
       if (result.partial) partial = true;
     }
 
@@ -418,6 +454,9 @@ export async function scanServerNetworks() {
     const timedOut = Date.now() > deadline;
     const finalStatus = cancelled ? "cancelled" : partial || timedOut ? "partial" : "success";
     await persistRunResult(runId, finalStatus, scannedRanges, discoveredHosts, plan.skipped.length);
+    state.progress.phase = cancelled ? "cancelled" : timedOut ? "timed-out" : "completed";
+    state.progress.currentRange = null;
+    if (finalStatus === "success") state.progress.percent = 100;
     return {
       scannedRanges,
       discoveredHosts,
@@ -429,6 +468,8 @@ export async function scanServerNetworks() {
     };
   } catch (error) {
     if (runId !== null) await persistRunResult(runId, "error", 0, 0, 0, error).catch(() => {});
+    state.progress.phase = "error";
+    state.progress.currentRange = null;
     console.error("server network discovery failed", error);
     throw error;
   } finally {
@@ -447,6 +488,7 @@ export function serverScanStatus() {
   return {
     scanning: state.scanning,
     startedAt: state.startedAt,
-    cancelRequested: Boolean(state.cancelRequested)
+    cancelRequested: Boolean(state.cancelRequested),
+    progress: { ...state.progress }
   };
 }
