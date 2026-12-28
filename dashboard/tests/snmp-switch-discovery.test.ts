@@ -22,7 +22,7 @@ test("switch table parser resolves bridge ports to interface names and MAC learn
     vlanFdb: [],
     vlanFdbIds: [],
     vlanNames: [],
-    lldpChassis: [], lldpNames: [], lldpPorts: [], lldpDescriptions: [],
+    lldpLocalPortDescriptions: [], lldpChassis: [], lldpNames: [], lldpPorts: [], lldpDescriptions: [],
     cdpNames: [], cdpPorts: [], cdpPlatforms: []
   });
   assert.equal(result.isSwitch, true);
@@ -52,6 +52,7 @@ test("LLDP and CDP neighbor rows are retained as explicit adjacency evidence", (
   const result = parseSwitchTables({
     ip: "192.0.2.2", sysName: "sw-core", sysDescr: "Cisco Catalyst", sysObjectId: "",
     ifNames: [], ifDescrs: [], bridgePorts: [], bridgeFdb: [], vlanFdb: [], vlanFdbIds: [], vlanNames: [],
+    lldpLocalPortDescriptions: [vb("1.0.8802.1.1.2.1.3.7.1.3.1.1.3.1", "GigabitEthernet1/0/48")],
     lldpChassis: [vb("1.0.8802.1.1.2.1.4.1.1.5.0.1.1", "00:aa:bb:cc:dd:ee")],
     lldpNames: [vb("1.0.8802.1.1.2.1.4.1.1.9.0.1.1", "sw-dist-01")],
     lldpPorts: [vb("1.0.8802.1.1.2.1.4.1.1.7.0.1.1", "Gi1/0/48")],
@@ -63,7 +64,7 @@ test("LLDP and CDP neighbor rows are retained as explicit adjacency evidence", (
   assert.equal(result.neighbors.length, 2);
   assert.equal(result.neighbors[0].protocol, "LLDP");
   assert.equal(result.neighbors[0].systemName, "sw-dist-01");
-  assert.equal(result.neighbors[0].localPort, "1");
+  assert.equal(result.neighbors[0].localPort, "GigabitEthernet1/0/48");
   assert.equal(result.neighbors[1].protocol, "CDP");
   assert.equal(result.neighbors[1].systemName, "sw-dist-02");
 });
