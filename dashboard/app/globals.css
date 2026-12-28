@@ -461,3 +461,13 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .topology-unmapped-item span,.topology-unmapped-item small{font-size:9px;color:var(--muted)}
 @media(max-width:850px){.topology-unmapped-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:550px){.topology-unmapped-list{grid-template-columns:1fr}}
+
+.scan-advanced-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.scan-advanced-grid label{display:grid;gap:6px;min-width:0}
+.scan-advanced-grid label span,.scan-advanced-toggles span{font-size:10px;color:var(--muted)}
+.scan-advanced-grid input{width:100%;min-height:37px;padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--text);font:inherit;font-size:10px}
+.scan-advanced-toggles{display:flex;gap:18px;flex-wrap:wrap}
+.scan-advanced-toggles label{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+.scan-advanced-toggles input{accent-color:var(--accent)}
+@media(max-width:760px){.scan-advanced-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.scan-advanced-grid{grid-template-columns:1fr}}
