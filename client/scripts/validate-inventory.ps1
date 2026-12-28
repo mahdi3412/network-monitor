@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+# Windows CI validates the live collector scripts and simulates deployment lifecycle operations.
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\\..")
 $payload = & node -e "const s=require('./client/electron/inventory').__test; process.stdout.write(JSON.stringify(s))"
 if ($LASTEXITCODE -ne 0 -or -not $payload) { throw "Could not load inventory scripts from inventory.js" }
