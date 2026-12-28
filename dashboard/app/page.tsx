@@ -519,9 +519,7 @@ export default function Home() {
                 className="range-textarea"
                 value={configuredRangesText}
                 onChange={(e) => setConfiguredRangesText(e.target.value)}
-                placeholder={"192.168.103.0/24
-192.168.104.0/24
-10.10.20.0/24"}
+                placeholder={"192.168.103.0/24\n192.168.104.0/24\n10.10.20.0/24"}
                 rows={6}
                 dir="ltr"
               />
