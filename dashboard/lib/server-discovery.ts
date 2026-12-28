@@ -438,8 +438,8 @@ async function scanRange(
 
     const now = new Date().toISOString();
     for (const host of hosts) {
-      const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null }>(
-        "SELECT last_seen,mac,device_type,services FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
+      const previous = await all<{ last_seen: string; mac: string | null; device_type: string | null; services: string | null; identity_diagnostics: string | null }>(
+        "SELECT last_seen,mac,device_type,services,identity_diagnostics FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
         [SERVER_ID, host.ip]
       );
       const previousMac = stableMacIdentity(previous[0]?.mac || "");
@@ -456,7 +456,9 @@ async function scanRange(
       const changeEvents: Array<[string,string,string]> = [];
       if (previous.length && previousMac && currentMac && previousMac !== currentMac) changeEvents.push(["device_mac_changed","warning","آدرس MAC دستگاه تغییر کرده است"]);
       if (previous.length && previous[0].device_type && previous[0].device_type !== "unknown" && host.confidence >= 0.65 && previous[0].device_type !== host.deviceType) changeEvents.push(["device_type_changed","info","نوع دستگاه با شواهد جدید تغییر تشخیص داده شد"]);
-      if (previous.length && previousServices && currentServices && previousServices !== currentServices) changeEvents.push(["device_services_changed","info","سرویس‌های فعال دستگاه تغییر کرده‌اند"]);
+      const previousTcpProbed = (() => { try { return JSON.parse(previous[0]?.identity_diagnostics || "{}").tcpServices !== undefined; } catch { return false; } })();
+      const currentTcpProbed = host.diagnostics.tcpServices !== undefined;
+      if (previous.length && previousTcpProbed && currentTcpProbed && previousServices !== currentServices) changeEvents.push(["device_services_changed","info","سرویس‌های فعال دستگاه تغییر کرده‌اند"]);
       for (const [eventType,severity,title] of changeEvents) {
         await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
           [eventType,severity,title,[host.hostname || host.ip, "Subnet: " + subnet, previousMac && currentMac && previousMac !== currentMac ? "MAC: " + previousMac + " → " + currentMac : ""].filter(Boolean).join(" · "),SERVER_ID,host.ip,now]);
