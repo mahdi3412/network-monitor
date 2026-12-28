@@ -33,6 +33,15 @@ test("IPP and LPD service evidence identifies network printers", () => {
   assert.equal(classifyDevice({ services: ["IPP"] }).deviceType, "network_printer");
 });
 
+test("device signatures cover cameras, phones, NAS and network equipment", () => {
+  assert.equal(classifyDevice({ services: ["RTSP"] }).deviceType, "camera_nvr");
+  assert.equal(classifyDevice({ services: ["SIP"] }).deviceType, "ip_phone");
+  assert.equal(classifyDevice({ services: ["NAS"] }).deviceType, "nas_storage");
+  assert.equal(classifyDevice({ services: ["SNMP"], vendor: "Cisco" }).deviceType, "switch");
+  assert.equal(classifyDevice({ hostname: "ap-office" }).deviceType, "access_point");
+  assert.equal(classifyDevice({ hostname: "edge-firewall" }).deviceType, "firewall");
+});
+
 test("gateway and Active Directory OS evidence outrank generic port signatures", () => {
   assert.equal(classifyDevice({ gateway: true, services: ["SMB"] }).deviceType, "router");
   const server = classifyDevice({ directoryOperatingSystem: "Windows Server 2022", services: ["RDP"] });
