@@ -922,7 +922,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
            LIMIT 64`,
           [SERVER_ID, ...completedForSnmp.map((item) => item.subnet), state.startedAt || now, cutoff]
         );
-        const results = await mapInBatches(candidates, 4, 75, async (host) => ({
+        const results = await mapInBatches(candidates, 2, 150, async (host) => ({
           host, discovery: await discoverSnmpSwitch(host.ip, snmpCommunity)
         }), () => expired());
         for (const { host, discovery } of results) {
