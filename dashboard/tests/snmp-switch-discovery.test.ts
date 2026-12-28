@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSnmpResponse, parseSwitchTables, type SnmpVarBind } from "../lib/snmp-switch-discovery";
+import dgram from "node:dgram";
+import { discoverSnmpSwitch, parseSnmpResponse, parseSwitchTables, type SnmpVarBind } from "../lib/snmp-switch-discovery";
 
 const vb = (oid: string, value: string, type = 0x04): SnmpVarBind => ({ oid, value, type });
 
@@ -20,6 +21,46 @@ test("SNMPv2c response decoder reads request IDs, OIDs and octet values", () => 
   assert.equal(decoded?.requestId, 1001);
   assert.equal(decoded?.errorStatus, 0);
   assert.deepEqual(decoded?.bindings, [{ oid: "1.3.6.1.2.1.1.5.0", type: 0x04, value: "sw1" }]);
+});
+
+test("SNMPv2c discovery exchanges real UDP requests with a bounded test responder", async () => {
+  const server = dgram.createSocket("udp4");
+  const readTlv = (packet: Buffer, offset: number) => {
+    const tag = packet[offset];
+    const length = packet[offset + 1];
+    const start = offset + 2;
+    return { tag, start, end: start + length, next: start + length };
+  };
+  const encodeLength = (length: number) => Buffer.from([length]);
+  const tlv = (tag: number, value: Buffer) => Buffer.concat([Buffer.from([tag]), encodeLength(value.length), value]);
+  const integer = (value: number) => tlv(0x02, Buffer.from([value]));
+  const sysNameOid = tlv(0x06, Buffer.from([0x2b,0x06,0x01,0x02,0x01,0x01,0x05,0x00]));
+  server.on("message", (request, remote) => {
+    const outer = readTlv(request, 0);
+    const version = readTlv(request, outer.start);
+    const community = readTlv(request, version.next);
+    const pdu = readTlv(request, community.next);
+    const requestId = readTlv(request, pdu.start);
+    const requestIdTlv = request.subarray(requestId.start - 2, requestId.end);
+    const binding = tlv(0x30, Buffer.concat([sysNameOid, tlv(0x04, Buffer.from("sw-mock"))]));
+    const bindings = tlv(0x30, binding);
+    const responsePdu = tlv(0xa2, Buffer.concat([requestIdTlv, integer(0), integer(0), bindings]));
+    const response = tlv(0x30, Buffer.concat([integer(1), tlv(0x04, Buffer.from("public")), responsePdu]));
+    server.send(response, remote.port, remote.address);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.bind(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Mock SNMP listener did not bind.");
+  try {
+    const result = await discoverSnmpSwitch("127.0.0.1", "public", { port: address.port, timeoutMs: 250 });
+    assert.equal(result?.sysName, "sw-mock");
+    assert.equal(result?.isSwitch, false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test("switch table parser resolves bridge ports to interface names and MAC learning", () => {
