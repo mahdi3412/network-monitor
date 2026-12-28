@@ -81,6 +81,9 @@ export function classifyDevice(evidence: DeviceEvidence): DeviceClassification {
   });
 
   if (evidence.gateway) return score("router", 0.98, "default-gateway");
+  if (/firewall|fortigate|paloalto|sonicwall|checkpoint/.test(hostname) || /firewall/.test(description)) return score("firewall", 0.86, "firewall-hostname-or-description");
+  if (/access[-_ ]?point|(^|[-_.])ap([-_.]|$)/.test(hostname)) return score("access_point", 0.82, "access-point-hostname");
+  if (/switch|sw[-_]/.test(hostname)) return score("switch", 0.8, "switch-hostname");
   if (/windows server/.test(os)) return score("windows_server", 0.98, "active-directory-os");
   if (/windows/.test(os)) return score("workstation", 0.92, "active-directory-os");
   if (/linux|ubuntu|debian|red hat|centos|suse/.test(os)) return score("linux_server", 0.9, "active-directory-os");
@@ -104,7 +107,9 @@ export function classifyDevice(evidence: DeviceEvidence): DeviceClassification {
   if (services.has("ssh")) return score("linux_server", 0.58, "ssh-service");
   if (/vmware|virtualbox|hyper-v/.test(vendor.toLowerCase())) return score("virtual_machine", 0.72, "virtualization-oui");
   if (/printer|print/.test(hostname)) return score("printer", 0.52, "hostname-keyword");
-  if (evidence.mdnsServices?.some((s) => /_ipp|_printer/.test(s))) return score("printer", 0.72, "mdns-printer-service");
+  if (evidence.mdnsServices?.some((s) => /_ipp|_printer/.test(s))) return score("network_printer", 0.72, "mdns-printer-service");
+  if (evidence.mdnsServices?.some((s) => /_airplay|_companion-link|_googlecast|_androidtv/.test(s)) || /iphone|ipad|android/.test(hostname)) return score("mobile_device", 0.72, "mobile-mdns-or-hostname");
+  if (/laptop|notebook/.test(hostname + " " + description)) return score("laptop", 0.72, "laptop-hostname-or-description");
   if (evidence.mdnsServices?.length) return score("unknown", 0.35, "mdns-service-advertisement");
   if (vendor) return score("unknown", 0.25, "mac-vendor-only");
   return score("unknown", 0.1, "insufficient-evidence");
