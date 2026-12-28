@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 type Node = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
-  services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[];
+  services?: string[]; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
 type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean };
 type Topology = {
@@ -194,6 +194,7 @@ export default function TopologyPage() {
           </div>
           {selected.services?.length ? <p>سرویس‌ها: {selected.services.join("، ")}</p> : null}
           <div><b>شواهد تشخیص</b><p className="muted">{selected.evidence.join(" · ") || "شواهدی ثبت نشده است."}</p></div>
+          <div><b>وضعیت روش‌های کشف</b><p className="muted">{Object.entries(selected.diagnostics || {}).map(([method,result]) => method + ": " + result).join(" · ") || "وضعیت روش‌ها ثبت نشده است."}</p></div>
           <div><b>ارتباطات ثبت‌شده</b><p className="muted">{selectedEdges.map((edge) => edge.relation + " (" + Math.round(edge.confidence * 100) + "%)").join(" · ") || "ارتباطی ثبت نشده است."}</p></div>
         </section>
       )}
