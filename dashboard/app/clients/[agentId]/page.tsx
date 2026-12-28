@@ -84,46 +84,50 @@ export default function ClientDetailPage() {
 
   useEffect(() => { load(); }, [agentId]);
 
-  const searchText = (value: unknown) => String(value ?? "").toLocaleLowerCase();
+  const searchText = (value: unknown) => String(value ?? "").normalize("NFKC").toLocaleLowerCase();
+  const matchesQuery = (values: unknown[], query: string) => {
+    const terms = searchText(query).trim().split(/\\s+/).filter(Boolean);
+    if (!terms.length) return true;
+    const haystack = values.map(searchText).join(" ");
+    return terms.every((term) => haystack.includes(term));
+  };
   const hardwareManufacturers = useMemo(() => [...new Set(hardware.map((item) => String(item.manufacturer || "").trim()).filter(Boolean))].sort(), [hardware]);
   const softwarePublishers = useMemo(() => [...new Set(software.map((item) => String(item.publisher || "").trim()).filter(Boolean))].sort(), [software]);
   const softwareArchitectures = useMemo(() => [...new Set(software.map((item) => String(item.architecture || "").trim()).filter(Boolean))].sort(), [software]);
-  const filteredCoreHardware = useMemo(() => Object.fromEntries(Object.entries(coreHardwareGroups).map(([group, items]) => [group, items.filter((item) => {
-    const q = hardwareQuery.trim().toLocaleLowerCase();
-    if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
-    if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
-    return !q || [item.component_type,item.name,item.manufacturer,item.model,item.serial_number,item.version,item.capacity_bytes,item.details_json].some((v) => searchText(v).includes(q));
-  })]).filter(([, items]) => items.length > 0)), [coreHardwareGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
-  const filteredPeripheralGroups = useMemo(() => Object.fromEntries(Object.entries(peripheralGroups).map(([group, items]) => [group, items.filter((item) => {
-    const q = hardwareQuery.trim().toLocaleLowerCase();
-    if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
-    if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
-    return !q || [item.name,item.manufacturer,item.model,item.serial_number,item.version,item.details_json].some((v) => searchText(v).includes(q));
-  })]).filter(([, items]) => items.length > 0)), [peripheralGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
-  const hardwareGroups = hardware.reduce<Record<string, HardwareItem[]>>((acc, item) => {
+  const hardwareGroups = useMemo(() => hardware.reduce<Record<string, HardwareItem[]>>((acc, item) => {
     const key = String(item.component_type || "other");
     (acc[key] ||= []).push(item);
     return acc;
-  }, {});
+  }, {}), [hardware]);
   const peripheralTypes = new Set(["printer", "keyboard", "mouse"]);
-  const peripheralGroups = Object.fromEntries(
+  const peripheralGroups = useMemo(() => Object.fromEntries(
     Object.entries(hardwareGroups).filter(([key]) => peripheralTypes.has(key))
-  );
-  const coreHardwareGroups = Object.fromEntries(
+  ), [hardwareGroups]);
+  const coreHardwareGroups = useMemo(() => Object.fromEntries(
     Object.entries(hardwareGroups).filter(([key]) => !peripheralTypes.has(key))
-  );
+  ), [hardwareGroups]);
   const groupLabels: Record<string, string> = {
     system: "مشخصات دستگاه", cpu: "پردازنده", baseboard: "مادربرد", bios: "BIOS",
     memory: "حافظه RAM", disk: "دیسک‌ها", partition: "درایوها", gpu: "کارت گرافیک",
     network: "کارت‌های شبکه", monitor: "نمایشگر", battery: "باتری", tpm: "TPM",
     os: "سیستم‌عامل", printer: "پرینترها", keyboard: "کیبوردها", mouse: "ماوس‌ها"
   };
+  const filteredCoreHardware = useMemo(() => Object.fromEntries(Object.entries(coreHardwareGroups).map(([group, items]) => [group, items.filter((item) => {
+    if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
+    if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
+    return matchesQuery([item.component_type,item.name,item.manufacturer,item.model,item.serial_number,item.version,item.capacity_bytes,item.details_json], hardwareQuery);
+  })]).filter(([, items]) => items.length > 0)), [coreHardwareGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
+  const filteredPeripheralGroups = useMemo(() => Object.fromEntries(Object.entries(peripheralGroups).map(([group, items]) => [group, items.filter((item) => {
+    if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
+    if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
+    return matchesQuery([item.name,item.manufacturer,item.model,item.serial_number,item.version,item.details_json], hardwareQuery);
+  })]).filter(([, items]) => items.length > 0)), [peripheralGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
   const filteredSoftware = useMemo(() => {
     const q = softwareQuery.trim().toLocaleLowerCase();
     return software.filter((item) => {
       if (softwarePublisherFilter !== "all" && item.publisher !== softwarePublisherFilter) return false;
       if (softwareArchitectureFilter !== "all" && item.architecture !== softwareArchitectureFilter) return false;
-      return !q || [item.name,item.version,item.publisher,item.architecture,item.install_date,item.install_location,item.source].some((v) => searchText(v).includes(q));
+      return matchesQuery([item.name,item.version,item.publisher,item.architecture,item.install_date,item.install_location,item.source], q);
     });
   }, [software, softwareQuery, softwarePublisherFilter, softwareArchitectureFilter]);
 
