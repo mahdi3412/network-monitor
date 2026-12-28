@@ -478,8 +478,9 @@ async function scanRange(
       },
       expired
     );
-    errors += hostResults.filter((item) => item.error).length;
-    state.progress.errors = errors;
+    const batchErrors = hostResults.filter((item) => item.error).length;
+    errors += batchErrors;
+    state.progress.errors += batchErrors;
     const hosts = hostResults.flatMap((item) => item.host ? [item.host] : []);
 
     const now = new Date().toISOString();
@@ -637,7 +638,6 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           : 100;
       });
       discoveredHosts += result.found;
-      state.progress.errors += result.errors;
       await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", [result.partial ? "partial" : "success", runId, range.subnet]);
       if (!result.partial) {
         state.progress.completedRanges += 1;
