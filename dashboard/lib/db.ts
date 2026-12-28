@@ -1,10 +1,4 @@
-// N
-  await rawRun(`CREATE TABLE IF NOT EXISTS app_settings (
-    setting_key TEXT PRIMARY KEY,
-    setting_value TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`);
-ode 24.15+ ships SQLite directly; no native addon or install script is required.
+// Node 24.15+ ships SQLite directly; no native addon or install script is required.
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import fs from "node:fs";
@@ -170,6 +164,11 @@ export function initDb(): Promise<void> {
     ip TEXT,
     created_at TEXT NOT NULL,
     acknowledged_at TEXT
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key TEXT PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   )`);
 
   await rawRun(`CREATE TABLE IF NOT EXISTS directory_computers (
