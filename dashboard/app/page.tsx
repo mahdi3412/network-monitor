@@ -66,6 +66,13 @@ type ScanProgress = {
   phase: string; currentRange: string | null; completedRanges: number; totalRanges: number;
   scannedHosts: number; totalHosts: number; discoveredHosts: number; percent: number;
 };
+type ScanPlan = {
+  enabled: boolean;
+  profile: string;
+  totalHosts: number;
+  ranges: Array<{ subnet: string; hosts: number; source: string }>;
+  skipped: Array<{ subnet: string; reason: string }>;
+};
 type ScanRun = {
   id: number; started_at: string; finished_at: string | null; status: string;
   scanned_ranges: number; discovered_hosts: number; skipped_ranges: number; error: string | null;
@@ -101,6 +108,7 @@ export default function Home() {
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [scanRuns, setScanRuns] = useState<ScanRun[]>([]);
+  const [scanPlan, setScanPlan] = useState<ScanPlan | null>(null);
   const [query, setQuery] = useState("");
   const [subnet, setSubnet] = useState("all");
   const [method, setMethod] = useState("all");
@@ -138,6 +146,7 @@ export default function Home() {
         setScanning(Boolean(scanData.scanning));
         setScanProgress(scanData.progress || null);
         setScanRuns(Array.isArray(scanData.recentRuns) ? scanData.recentRuns : []);
+        setScanPlan(scanData.plan || null);
       }
     } finally {
       setLoading(false);
@@ -561,6 +570,26 @@ export default function Home() {
                     {scanProgress.currentRange && <span dir="ltr">در حال بررسی: {scanProgress.currentRange}</span>}
                   </div>
                 </div>
+              )}
+              {scanPlan && (
+                <details className="scan-plan">
+                  <summary>محدوده اسکن · {scanPlan.ranges.length} رنج · {scanPlan.totalHosts.toLocaleString("fa-IR")} میزبان بالقوه · {scanPlan.skipped.length} رنج کنارگذاشته‌شده</summary>
+                  <div className="scan-plan-meta">
+                    <span>پروفایل: {scanPlan.profile === "passive" ? "Passive" : scanPlan.profile === "full" ? "Full" : "Light"}</span>
+                    <span>اسکن خودکار: {scanPlan.enabled ? "فعال" : "غیرفعال"}</span>
+                  </div>
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead><tr><th>رنج قابل اسکن</th><th>منبع</th><th>تعداد IP</th></tr></thead>
+                      <tbody>{scanPlan.ranges.map((range) => (
+                        <tr key={range.subnet}><td dir="ltr">{range.subnet}</td><td>{range.source === "server" ? "شبکه سرور" : range.source === "configured" ? "تنظیم دستی" : "مسیریابی‌شده"}</td><td>{range.hosts}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                  {!!scanPlan.skipped.length && <div className="scan-plan-skipped"><b>رنج‌های اسکن‌نشده</b>{scanPlan.skipped.map((item) => (
+                    <span key={item.subnet} dir="ltr">{item.subnet} · {item.reason === "too-large" ? "بزرگ‌تر از سقف مجاز" : item.reason === "total-limit" ? "عبور از سقف کل IPها" : item.reason === "covered" ? "تحت پوشش رنج دیگر" : "نامعتبر"}</span>
+                  ))}</div>}
+                </details>
               )}
               {!!scanRuns.length && (
                 <details className="scan-history">
