@@ -22,7 +22,7 @@ type TopologyNode = {
 };
 type TopologyEdge = {
   id: string; source: string; target: string; relation: string;
-  confidence: number; evidence: string[]; physical: false;
+  confidence: number; evidence: string[]; physical: boolean;
 };
 
 function parseJson(value: string | null, fallback: any) {
