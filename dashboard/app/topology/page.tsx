@@ -67,6 +67,10 @@ export default function TopologyPage() {
 
   const subnets = useMemo(() => (data?.nodes || []).filter((node) => node.kind === "subnet"), [data]);
   const devices = useMemo(() => (data?.nodes || []).filter((node) => node.kind !== "server" && node.kind !== "subnet"), [data]);
+  const unmappedDevices = useMemo(() => {
+    const mapped = new Set((data?.edges || []).filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
+    return devices.filter((node) => !mapped.has(node.id));
+  }, [data, devices]);
   const filtered = useMemo(() => devices.filter((node) => {
     const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" ")].join(" ").toLowerCase();
     return text.includes(query.toLowerCase()) && (status === "all" || node.status === status);
@@ -159,6 +163,13 @@ export default function TopologyPage() {
           {["server","subnet","router","workstation","windows_server","printer","unknown"].map((kind) => <span key={kind}><i style={{background:colors[kind]}} />{typeLabels[kind]}</span>)}
         </div>
       </section>
+
+      {!!unmappedDevices.length && (
+        <section className="topology-detail">
+          <div className="topology-section-heading"><div><h2>دستگاه‌های بدون نگاشت Subnet</h2><p className="muted">این دستگاه‌ها از Heartbeat یا شواهد دیگر شناخته شده‌اند، اما عضویت شبکه‌ای قابل اتکا ندارند.</p></div><span className="muted">{unmappedDevices.length} دستگاه</span></div>
+          <div className="topology-unmapped-list">{unmappedDevices.map((node) => <button key={node.id} className="topology-unmapped-item" onClick={() => setSelected(node)}><b>{node.label}</b><span dir="ltr">{node.ip || "—"}</span><small>{typeLabels[node.kind] || node.kind} · {statusLabel(node.status)}</small></button>)}</div>
+        </section>
+      )}
 
       {selected && (
         <section className="topology-detail">
