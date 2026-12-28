@@ -30,8 +30,7 @@ export async function register(): Promise<void> {
     );
   }
 
-  const { scanConfig } = await import("./lib/scan-config");
-  const scan = scanConfig();
+  const { getEffectiveScanConfig } = await import("./lib/scan-settings");
   const port = Number(process.env.PORT || 3000);
 
   // این هدرها برای عبور درخواست‌های داخلی از middleware احراز هویت لازم‌اند.
@@ -46,43 +45,31 @@ export async function register(): Promise<void> {
         }
       : {};
 
-  // اسکن خودکار فقط در صورت فعال بودن صریح تنظیمات اجرا می‌شود.
-  if (scan.enabled) {
-    console.log("[network-monitor] Automatic network scan is ON");
-
-    const triggerScan = async (): Promise<void> => {
-      try {
+  // زمان‌بند همیشه تنظیمات پایدار را بررسی می‌کند تا تغییرات داشبورد بدون restart اعمال شوند.
+  const triggerScan = async (): Promise<void> => {
+    let nextDelayMs = 30_000;
+    try {
+      const scan = await getEffectiveScanConfig();
+      if (scan.enabled) {
         const response = await fetch(
           `http://127.0.0.1:${port}/api/network-scan`,
-          {
-            method: "POST",
-            headers: adminHeaders,
-            cache: "no-store"
-          }
+          { method: "POST", headers: adminHeaders, cache: "no-store" }
         );
-
         if (!response.ok) {
-          console.error(
-            `[network-monitor] Automatic network scan failed: HTTP ${response.status}`
-          );
+          console.error(`[network-monitor] Automatic network scan failed: HTTP ${response.status}`);
         }
-      } catch (error) {
-        console.error(
-          "[network-monitor] Automatic network scan trigger failed:",
-          error
-        );
-      } finally {
-        setTimeout(triggerScan, scan.intervalSeconds * 1000);
+        nextDelayMs = scan.intervalSeconds * 1000;
       }
-    };
+    } catch (error) {
+      console.error("[network-monitor] Automatic network scan scheduler failed:", error);
+    } finally {
+      setTimeout(triggerScan, nextDelayMs);
+    }
+  };
 
-    // اولین اسکن یک دقیقه پس از بالا آمدن سرور.
-    setTimeout(triggerScan, 60_000);
-  } else {
-    console.log(
-      "[network-monitor] Automatic network scan is OFF (set NETWORK_SCAN_ENABLED=true to enable). Manual scans still work."
-    );
-  }
+  console.log("[network-monitor] Scan scheduler started; settings are reloaded from SQLite.");
+  // اولین بررسی یک دقیقه پس از بالا آمدن سرور.
+  setTimeout(triggerScan, 60_000);
 
   // همگام‌سازی دوره‌ای کاربران و در صورت درخواست، کامپیوترهای Active Directory.
   if (isTrue(process.env.AD_ENABLED)) {
