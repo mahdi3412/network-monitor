@@ -314,7 +314,7 @@ async function describeHost(
     mac = mac || netbios.mac;
     diagnostics.netbios = hostname || username ? "success" : "none";
     // پاسخ NetBIOS یعنی میزبان ویندوز (یا Samba) است
-    if (hostname || username) deviceType = "windows";
+    if (hostname || username) { deviceType = "windows"; method += "+netbios"; }
   } else {
     diagnostics.netbios = "skipped";
   }
