@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseSnmpResponse, parseSwitchTables, type SnmpVarBind } from "../lib/snmp-switch-discovery";
+
+const vb = (oid: string, value: string, type = 0x04): SnmpVarBind => ({ oid, value, type });
+
+test("SNMP parser rejects malformed and non-response packets safely", () => {
+  assert.equal(parseSnmpResponse(Buffer.from([0x30, 0x00])), null);
+  assert.equal(parseSnmpResponse(Buffer.from("not-snmp")), null);
+});
+
+test("switch table parser resolves bridge ports to interface names and MAC learning", () => {
+  const result = parseSwitchTables({
+    ip: "192.0.2.2",
+    sysName: "sw-core-01",
+    sysDescr: "Cisco Catalyst 9300",
+    sysObjectId: "1.3.6.1.4.1.9",
+    ifNames: [vb("1.3.6.1.2.1.31.1.1.1.1.5", "GigabitEthernet1/0/5")],
+    ifDescrs: [],
+    bridgePorts: [vb("1.3.6.1.2.1.17.1.4.1.2.7", "5", 0x02)],
+    bridgeFdb: [vb("1.3.6.1.2.1.17.4.3.1.2.0.17.34.51.68.85", "7", 0x02)],
+    vlanFdb: [],
+    vlanFdbIds: [],
+    vlanNames: [],
+    lldpChassis: [], lldpNames: [], lldpPorts: [], lldpDescriptions: [],
+    cdpNames: [], cdpPorts: [], cdpPlatforms: []
+  });
+  assert.equal(result.isSwitch, true);
+  assert.equal(result.vendor, "Cisco");
+  assert.deepEqual(result.ports, [{
+    mac: "00:11:22:33:44:55", bridgePort: 7, ifIndex: 5,
+    portName: "GigabitEthernet1/0/5", vlanId: null
+  }]);
+});
+
+test("Q-BRIDGE FDB ID is translated through dot1qVlanFdbId instead of assumed to be VLAN ID", () => {
+  const result = parseSwitchTables({
+    ip: "192.0.2.2", sysName: "sw-access-01", sysDescr: "Aruba switch", sysObjectId: "",
+    ifNames: [], ifDescrs: [], bridgePorts: [],
+    bridgeFdb: [],
+    vlanFdb: [vb("1.3.6.1.2.1.17.7.1.2.2.1.2.1001.0.17.34.51.68.85", "8", 0x02)],
+    vlanFdbIds: [vb("1.3.6.1.2.1.17.7.1.4.2.1.3.20", "1001", 0x02)],
+    vlanNames: [vb("1.3.6.1.2.1.17.7.1.4.3.1.1.20", "Voice")],
+    lldpChassis: [], lldpNames: [], lldpPorts: [], lldpDescriptions: [],
+    cdpNames: [], cdpPorts: [], cdpPlatforms: []
+  });
+  assert.equal(result.ports[0].vlanId, 20);
+  assert.deepEqual(result.vlans, [{ vlanId: 20, name: "Voice" }]);
+});
+
+test("LLDP and CDP neighbor rows are retained as explicit adjacency evidence", () => {
+  const result = parseSwitchTables({
+    ip: "192.0.2.2", sysName: "sw-core", sysDescr: "Cisco Catalyst", sysObjectId: "",
+    ifNames: [], ifDescrs: [], bridgePorts: [], bridgeFdb: [], vlanFdb: [], vlanFdbIds: [], vlanNames: [],
+    lldpChassis: [vb("1.0.8802.1.1.2.1.4.1.1.5.0.1.1", "00:aa:bb:cc:dd:ee")],
+    lldpNames: [vb("1.0.8802.1.1.2.1.4.1.1.9.0.1.1", "sw-dist-01")],
+    lldpPorts: [vb("1.0.8802.1.1.2.1.4.1.1.7.0.1.1", "Gi1/0/48")],
+    lldpDescriptions: [vb("1.0.8802.1.1.2.1.4.1.1.8.0.1.1", "Uplink to distribution")],
+    cdpNames: [vb("1.3.6.1.4.1.9.9.23.1.2.1.1.6.1.1", "sw-dist-02")],
+    cdpPorts: [vb("1.3.6.1.4.1.9.9.23.1.2.1.1.7.1.1", "GigabitEthernet1/0/47")],
+    cdpPlatforms: [vb("1.3.6.1.4.1.9.9.23.1.2.1.1.8.1.1", "Cisco IOS")]
+  });
+  assert.equal(result.neighbors.length, 2);
+  assert.equal(result.neighbors[0].protocol, "LLDP");
+  assert.equal(result.neighbors[0].systemName, "sw-dist-01");
+  assert.equal(result.neighbors[0].localPort, "1");
+  assert.equal(result.neighbors[1].protocol, "CDP");
+  assert.equal(result.neighbors[1].systemName, "sw-dist-02");
+});
