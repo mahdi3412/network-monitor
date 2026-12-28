@@ -633,7 +633,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
 
       // IPv6 neighbor cache is passive OS evidence; no IPv6 range sweep is performed.
       for (const neighbor of neighborTable) {
-        if (expired() || !neighbor.mac) continue;
+        if (expired() || !neighbor.mac || !["REACHABLE", "DELAY", "PROBE"].includes(neighbor.state.toUpperCase())) continue;
         const now = new Date().toISOString();
         const vendor = lookupMacVendor(neighbor.mac);
         const stableMac = stableMacIdentity(neighbor.mac);
