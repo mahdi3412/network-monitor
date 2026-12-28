@@ -71,7 +71,7 @@ function New-ScheduledTaskAction { param($Execute) return [pscustomobject]@{ Exe
 function New-ScheduledTaskTrigger { param($AtLogOn) return [pscustomobject]@{ AtLogOn=$true } }
 function New-ScheduledTaskPrincipal { param($GroupId,$RunLevel) return [pscustomobject]@{ GroupId=$GroupId; RunLevel=$RunLevel } }
 function New-ScheduledTaskSettingsSet { param($AllowStartIfOnBatteries,$DontStopIfGoingOnBatteries,$ExecutionTimeLimit,$MultipleInstances,$RestartCount,$RestartInterval) return [pscustomobject]@{} }
-function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$Principal,$Settings,$Force) $script:RegisteredTaskCount++ }
+function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$Principal,$Settings,[switch]$Force) $script:RegisteredTaskCount++ }
 function Unregister-ScheduledTask { param($TaskName,$Confirm,$ErrorAction) }
 
 try {
