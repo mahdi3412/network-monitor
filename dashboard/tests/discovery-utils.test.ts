@@ -79,3 +79,16 @@ test("locally administered and multicast MACs are not used as stable device iden
   ];
   assert.equal(mergeHostIdentity(rows).length, 2);
 });
+
+test("service banner parsing extracts SSH and HTTP product versions without assuming unknown banners", () => {
+  const { parseServiceBanner } = require("../lib/discovery-utils") as typeof import("../lib/discovery-utils");
+  const ssh = parseServiceBanner("SSH", 22, "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3");
+  assert.equal(ssh.product, "OpenSSH");
+  assert.equal(ssh.version, "9.6p1");
+  const http = parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\\r\\nServer: nginx/1.24.0\\r\\nContent-Length: 0");
+  assert.equal(http.product, "nginx");
+  assert.equal(http.version, "1.24.0");
+  const unknown = parseServiceBanner("HTTP", 80, "HTTP/1.1 200 OK\\r\\n");
+  assert.equal(unknown.product, "");
+  assert.equal(unknown.version, "");
+});
