@@ -30,11 +30,12 @@ type ScanProgress = {
   scannedHosts: number;
   totalHosts: number;
   discoveredHosts: number;
+  errors: number;
   percent: number;
 };
 const emptyProgress = (): ScanProgress => ({
   phase: "idle", currentRange: null, completedRanges: 0, totalRanges: 0,
-  scannedHosts: 0, totalHosts: 0, discoveredHosts: 0, percent: 0
+  scannedHosts: 0, totalHosts: 0, discoveredHosts: 0, errors: 0, percent: 0
 });
 const state = ((globalThis as any).__networkMonitorScan ??= {
   scanning: false, startedAt: null, cancelRequested: false, progress: emptyProgress()
@@ -425,14 +426,15 @@ async function scanRange(
   onProgress: (scanned: number, found: number) => void
 ) {
   const info = cidrInfo(subnet);
-  if (!info) return { found: 0, partial: false };
+  if (!info) return { found: 0, partial: false, errors: 0 };
 
   const ips: string[] = [];
   for (let value = info.network + 1; value < info.broadcast; value += 1) ips.push(intToIp(value));
 
   let found = 0;
+  let errors = 0;
   for (let offset = 0; offset < ips.length; offset += CHUNK) {
-    if (expired()) return { found, partial: true };
+    if (expired()) return { found, partial: true, errors };
     const chunk = ips.slice(offset, offset + CHUNK);
 
     let alive: Array<{ ip: string; latencyMs: number | null }>;
@@ -463,13 +465,22 @@ async function scanRange(
     }
     if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
 
-    const hosts = await mapInBatches(
+    const hostResults = await mapInBatches(
       alive,
       Math.max(2, Math.floor(cfg.parallelPings / 2)),
       cfg.batchDelayMs,
-      (item) => describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscoveredIps.has(item.ip)),
+      async (item) => {
+        try {
+          return { host: await describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscoveredIps.has(item.ip)), error: false };
+        } catch {
+          return { host: null, error: true };
+        }
+      },
       expired
     );
+    errors += hostResults.filter((item) => item.error).length;
+    state.progress.errors = errors;
+    const hosts = hostResults.flatMap((item) => item.host ? [item.host] : []);
 
     const now = new Date().toISOString();
     for (const host of hosts) {
@@ -626,6 +637,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           : 100;
       });
       discoveredHosts += result.found;
+      state.progress.errors += result.errors;
       await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", [result.partial ? "partial" : "success", runId, range.subnet]);
       if (!result.partial) {
         state.progress.completedRanges += 1;
@@ -840,6 +852,7 @@ export async function scanServerHost(ip: string) {
   } catch (error) {
     if (runId !== null) await persistRunResult(runId, "error", 0, 0, 0, error).catch(() => {});
     state.progress.phase = "error";
+    state.progress.errors += 1;
     throw error;
   } finally {
     state.scanning = false;
