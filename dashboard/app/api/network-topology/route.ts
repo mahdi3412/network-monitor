@@ -163,7 +163,7 @@ export async function GET() {
     const id = "lldp:" + stable;
     if (!nodes.some((node) => node.id === id)) {
       nodes.push({
-        id, kind: "switch", label: neighbor.systemName || stable,
+        id, kind: /switch|bridge/i.test(neighbor.systemName) ? "switch" : /router|gateway/i.test(neighbor.systemName) ? "router" : /access[- ]?point|wireless|(^|[-_.])ap([-_.]|$)/i.test(neighbor.systemName) ? "access_point" : "unknown", label: neighbor.systemName || stable,
         confidence: 0.95, evidence: ["lldp-direct-neighbor", "interface:" + neighbor.interfaceName, "port:" + neighbor.portId],
         diagnostics: { [neighbor.protocol.toLowerCase()]: "success" }
       });
