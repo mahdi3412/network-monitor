@@ -113,12 +113,12 @@ export default function ClientDetailPage() {
     network: "کارت‌های شبکه", monitor: "نمایشگر", battery: "باتری", tpm: "TPM",
     os: "سیستم‌عامل", printer: "پرینترها", keyboard: "کیبوردها", mouse: "ماوس‌ها"
   };
-  const filteredCoreHardware = useMemo(() => Object.fromEntries(Object.entries(coreHardwareGroups).map(([group, items]) => [group, items.filter((item) => {
+  const filteredCoreHardware = useMemo<Record<string, HardwareItem[]>>(() => Object.fromEntries(Object.entries(coreHardwareGroups).map(([group, items]) => [group, items.filter((item) => {
     if (hardwareTypeFilter !== "all" && group !== hardwareTypeFilter) return false;
     if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
     return matchesQuery([item.component_type,item.name,item.manufacturer,item.model,item.serial_number,item.version,item.capacity_bytes,item.details_json], hardwareQuery);
   })]).filter(([, items]) => items.length > 0)), [coreHardwareGroups, hardwareQuery, hardwareTypeFilter, hardwareManufacturerFilter]);
-  const filteredPeripheralGroups = useMemo(() => Object.fromEntries(Object.entries(peripheralGroups).map(([group, items]) => [group, items.filter((item) => {
+  const filteredPeripheralGroups = useMemo<Record<string, HardwareItem[]>>(() => Object.fromEntries(Object.entries(peripheralGroups).map(([group, items]) => [group, items.filter((item) => {
     if (peripheralTypeFilter !== "all" && group !== peripheralTypeFilter) return false;
     if (hardwareManufacturerFilter !== "all" && item.manufacturer !== hardwareManufacturerFilter) return false;
     return matchesQuery([item.name,item.manufacturer,item.model,item.serial_number,item.version,item.details_json], hardwareQuery);
