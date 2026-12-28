@@ -149,7 +149,7 @@ export async function GET() {
       id: "lldp-edge:" + id, source: "server:central", target: id,
       relation: "lldp-adjacency", confidence: 0.95,
       evidence: ["lldpcli-neighbor-advertisement", neighbor.interfaceName, neighbor.portId].filter(Boolean),
-      physical: false
+      physical: true
     });
   }
 
