@@ -108,6 +108,7 @@ export default function Home() {
   const [adDiagnostics, setAdDiagnostics] = useState<string[]>([]);
   const [adMatchDiagnostics, setAdMatchDiagnostics] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [health, setHealth] = useState<any>(null);
 
   const load = async () => {
     setLoading(true);
@@ -130,6 +131,13 @@ export default function Home() {
 
   useEffect(() => {
     load();
+    const loadHealth = () => {
+      fetch("/api/health", { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => setHealth(data))
+        .catch(() => setHealth(null));
+    };
+    loadHealth();
 
     fetch("/api/directory", { cache: "no-store" })
       .then((response) => response.ok ? response.json() : null)
@@ -144,7 +152,8 @@ export default function Home() {
       .catch(() => {});
 
     const timer = setInterval(load, 10000);
-    return () => clearInterval(timer);
+    const healthTimer = setInterval(loadHealth, 30000);
+    return () => { clearInterval(timer); clearInterval(healthTimer); };
   }, []);
 
   const filteredClients = useMemo(() => {
@@ -407,6 +416,31 @@ export default function Home() {
           {loading ? "در حال بروزرسانی..." : "بروزرسانی"}
         </button>
       </div>
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <div className="toolbar">
+          <div>
+            <strong>سلامت سامانه</strong>
+            <span className={"status " + (health?.status === "ok" ? "online" : "offline")} style={{ marginInlineStart: 10 }}>
+              {health?.status === "ok" ? "سالم" : health?.status === "degraded" ? "نیازمند بررسی" : health?.status === "error" ? "خطای سرور" : "در حال دریافت وضعیت"}
+            </span>
+          </div>
+          <span className="muted">آخرین بررسی: {faDate(health?.time)}</span>
+        </div>
+        {health?.inventory && (
+          <div className="grid">
+            <div><span className="muted">Agent آنلاین</span><div className="stat">{health.inventory.onlineAgents}</div></div>
+            <div><span className="muted">Inventory سخت‌افزار تازه</span><div className="stat">{health.inventory.hardwareFresh} / {health.inventory.onlineAgents}</div></div>
+            <div><span className="muted">Inventory نرم‌افزار تازه</span><div className="stat">{health.inventory.softwareFresh} / {health.inventory.onlineAgents}</div></div>
+          </div>
+        )}
+        {health?.warnings?.length > 0 && (
+          <ul className="muted" dir="rtl" style={{ marginBottom: 0 }}>
+            {health.warnings.map((warning: string, index: number) => <li key={index}>{warning}</li>)}
+          </ul>
+        )}
+        {!health && <p className="muted">دریافت وضعیت سلامت سرور ممکن نشد.</p>}
+      </section>
 
       <section className="grid">
         <div className="card"><span className="muted">کل کلاینت‌های Agent</span><div className="stat">{clients.length}</div></div>
