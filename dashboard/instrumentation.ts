@@ -69,7 +69,12 @@ export async function register(): Promise<void> {
         if (Date.now() >= nextScanAt) {
           const response = await fetch(
             `http://127.0.0.1:${port}/api/network-scan`,
-            { method: "POST", headers: adminHeaders, cache: "no-store" }
+            {
+              method: "POST",
+              headers: { "content-type": "application/json", ...adminHeaders },
+              body: JSON.stringify({ scope: "all" }),
+              cache: "no-store"
+            }
           );
           if (!response.ok) {
             console.error(`[network-monitor] Automatic network scan failed: HTTP ${response.status}`);
