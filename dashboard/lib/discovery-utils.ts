@@ -127,3 +127,29 @@ export function mergeHostIdentity<T extends { ip: string; mac?: string | null; a
   }
   return Array.from(byIdentity.values());
 }
+
+export type ServiceVersionEvidence = {
+  name: string;
+  port: number;
+  product: string;
+  version: string;
+  banner: string;
+};
+
+export function parseServiceBanner(name: string, port: number, value: string): ServiceVersionEvidence {
+  const banner = String(value || "").replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g, "").trim().slice(0, 512);
+  let product = "";
+  let version = "";
+  if (name.toUpperCase() === "SSH") {
+    const match = banner.match(/^SSH-\\d(?:\\.\\d)?-([^_\\s]+)(?:_([^\\s]+))?/i);
+    if (match) {
+      product = match[1].replace(/_/g, " ");
+      version = match[2] || "";
+    }
+  } else {
+    const server = banner.match(/^Server:\\s*([^\\r\\n]+)/im)?.[1]?.trim() || "";
+    const match = server.match(/^([A-Za-z][A-Za-z0-9._-]*)\\/([0-9][A-Za-z0-9._+-]*)/);
+    if (match) { product = match[1]; version = match[2]; }
+  }
+  return { name, port, product, version, banner: banner.slice(0, 160) };
+}
