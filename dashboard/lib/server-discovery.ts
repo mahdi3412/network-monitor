@@ -585,7 +585,6 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       ...emptyProgress(), phase: "scanning", totalRanges: plan.ranges.length,
       totalHosts: plan.totalHosts
     };
-    state.progress.phase = "scanning";
     const directoryByIp = await loadDirectoryByIp();
     const dhcpResult = await getDhcpLeases();
     const dhcpByIp = new Map<string, DhcpLease>(dhcpResult.leases.map((lease) => [lease.ip, lease] as const));
@@ -760,9 +759,10 @@ export async function scanServerHost(ip: string) {
         throw new Error("اسکن IPv6 فقط برای همسایه‌هایی مجاز است که در Neighbor Cache سیستم‌عامل ثبت شده‌اند.");
       }
     }
+    state.progress.phase = "scanning";
     const directoryByIp = await loadDirectoryByIp();
     const dhcpResult = await getDhcpLeases();
-    const dhcpByIp = new Map(dhcpResult.leases.map((lease) => [lease.ip, lease]));
+    const dhcpByIp = new Map<string, DhcpLease>(dhcpResult.leases.map((lease) => [lease.ip, lease] as const));
     const gatewayIps = new Set(await detectDefaultGatewayIps());
     const arp = version === 4 ? await getArpTable() : new Map<string,string>();
     const latencyMs = cfg.profile === "passive" ? null : await ping(ip);
