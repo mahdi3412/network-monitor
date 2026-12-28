@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const pattern = "%" + q + "%";
     params.push(pattern, pattern, pattern, pattern, pattern);
   }
-  if (publisher) { where.push("s.publisher=?"); params.push(publisher); }
+  if (publisher) { where.push("s.publisher LIKE ?"); params.push("%" + publisher + "%"); }
   if (architecture) { where.push("s.architecture=?"); params.push(architecture); }
   const clause = where.length ? "WHERE " + where.join(" AND ") : "";
   const counts = await all<{ total: number }>(
