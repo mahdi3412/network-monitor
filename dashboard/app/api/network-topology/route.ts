@@ -3,7 +3,7 @@ import { all, initDb } from "../../../lib/db";
 import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server-network";
 import { getEffectiveScanConfig } from "../../../lib/scan-settings";
 import { getLldpNeighbors } from "../../../lib/local-discovery";
-import { classifyDevice, stableMacIdentity } from "../../../lib/discovery-utils";
+import { classifyDevice, lookupMacVendor, stableMacIdentity } from "../../../lib/discovery-utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -180,7 +180,9 @@ export async function GET() {
     let endpointNode = nodes.find((node) => normalizeMacAddress(node.mac || "") === endpointMac);
     if (!endpointNode) {
       const id = "device:mac:" + endpointMac;
-      endpointNode = { id, kind: "unknown", label: "Unmanaged " + endpointMac, mac: endpointMac, confidence: 0.78, status: "unknown", agentManaged: false, evidence: ["snmp-fdb-learned-mac"], diagnostics: { snmpFdb: "success" } };
+      const vendor = lookupMacVendor(endpointMac);
+      const classification = classifyDevice({ mac: endpointMac, vendor });
+      endpointNode = { id, kind: classification.deviceType, label: "Unmanaged " + endpointMac, mac: endpointMac, vendor: vendor || undefined, confidence: classification.confidence, status: "unknown", agentManaged: false, evidence: ["snmp-fdb-learned-mac", ...classification.evidence], diagnostics: { snmpFdb: "success" } };
       nodes.push(endpointNode);
     } else {
       endpointNode.evidence = Array.from(new Set([...endpointNode.evidence, "snmp-fdb-learned-mac"]));
