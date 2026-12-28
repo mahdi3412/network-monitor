@@ -87,6 +87,38 @@ async function detectRouted(): Promise<string[]> {
   return Array.from(values);
 }
 
+export function parseDefaultGatewayIps(platform: string, output: string): string[] {
+  const gateways = new Set<string>();
+  for (const line of String(output || "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const match = platform === "win32"
+      ? trimmed.match(/^0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+\d+\.\d+\.\d+\.\d+\s+\d+$/)
+      : trimmed.match(/^default\s+via\s+(\d+\.\d+\.\d+\.\d+)\b/);
+    const ip = match?.[1] || "";
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip) && ip.split(".").every((part) => Number(part) <= 255) && ip !== "0.0.0.0") {
+      gateways.add(ip);
+    }
+  }
+  return Array.from(gateways);
+}
+
+let cachedGateways: { at: number; ips: string[] } | null = null;
+
+export async function detectDefaultGatewayIps(): Promise<string[]> {
+  if (cachedGateways && Date.now() - cachedGateways.at < 60_000) return cachedGateways.ips;
+  try {
+    const executable = process.platform === "win32" ? "route" : "ip";
+    const args = process.platform === "win32" ? ["print", "-4"] : ["-4", "route"];
+    const { stdout } = await execFileAsync(executable, args, { windowsHide: true, timeout: 3000 });
+    const ips = parseDefaultGatewayIps(process.platform, String(stdout || ""));
+    cachedGateways = { at: Date.now(), ips };
+    return ips;
+  } catch {
+    cachedGateways = { at: Date.now(), ips: [] };
+    return [];
+  }
+}
+
 const byAddress = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
 // دیده‌بانی محدوده‌ها چند بار در دقیقه صدا زده می‌شود (صفحه هر ۱۰ ثانیه)؛ نتیجه ۶۰ ثانیه کش می‌شود

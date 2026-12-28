@@ -764,7 +764,7 @@ export default function Home() {
                     <div className={"topology-device " + device.status} key={device.agent_id + ":" + device.ip} title={`${device.ip} · ${device.hostname || "بدون نام"}`}>
                       <i />
                       <span dir="ltr">{device.hostname || device.ip}</span>
-                      <small dir="ltr">{device.hostname ? device.ip : device.device_type || "unknown"}</small>
+                      <small dir="ltr">{device.ip} · {device.device_type || "unknown"}</small>
                     </div>
                   ))}</div>
                   {group.total > group.devices.length && <small className="topology-more">و {group.total - group.devices.length} دستگاه دیگر در فهرست موجود است.</small>}
