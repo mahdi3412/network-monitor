@@ -153,6 +153,8 @@ export function parseServiceBanner(name: string, port: number, value: string): S
     const server = banner.match(/^Server:\s*([^\r\n]+)/im)?.[1]?.trim() || "";
     const match = server.match(/^([A-Za-z][A-Za-z0-9._-]*)\/([0-9][A-Za-z0-9._+-]*)/);
     if (match) { product = match[1]; version = match[2]; }
+    const tlsVersion = banner.match(/\\bTLSv?([0-9.]+)/i)?.[1] || "";
+    if (tlsVersion) { product = "TLS"; version = tlsVersion; }
     if (!product && /subjectCN=/i.test(banner)) product = "TLS certificate";
   } else if (service === "FTP") {
     const match = banner.match(/\b(vsftpd|ProFTPD|Pure-FTPd|FileZilla Server|Microsoft FTP Service)(?:[ /_-]+([0-9][\w.+-]*))?/i);
