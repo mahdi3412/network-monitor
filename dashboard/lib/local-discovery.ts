@@ -200,7 +200,32 @@ export function enumerateInterfaces() {
 }
 
 export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string; systemName: string; portId: string; chassisId: string; protocol: string }>> {
-  if (process.platform === "win32") return [];
+  if (process.platform === "win32") {
+    try {
+      const script = "Import-Module NetAdapter -ErrorAction Stop; Get-NetAdapterLldp -ErrorAction Stop | ConvertTo-Json -Depth 8 -Compress";
+      const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        windowsHide: true, timeout: 4000, maxBuffer: 1024 * 1024
+      });
+      const parsed = JSON.parse(String(stdout || "[]"));
+      const items = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+      const find = (value: any, pattern: RegExp, depth = 0): string => {
+        if (!value || typeof value !== "object" || depth > 8) return "";
+        for (const [key, child] of Object.entries(value)) {
+          if (pattern.test(key) && (typeof child === "string" || typeof child === "number")) return String(child);
+          const nested = find(child, pattern, depth + 1);
+          if (nested) return nested;
+        }
+        return "";
+      };
+      return items.map((item: any) => ({
+        interfaceName: String(item.Name || item.InterfaceAlias || item.InterfaceDescription || ""),
+        systemName: find(item, /remote.*system.*name|systemname|chassisname/i),
+        portId: find(item, /remote.*port.*id|portid/i),
+        chassisId: find(item, /remote.*chassis.*id|chassisid/i),
+        protocol: "LLDP"
+      })).filter((item: any) => item.systemName || item.portId || item.chassisId);
+    } catch { return []; }
+  }
   try {
     const { stdout } = await execFileAsync("lldpcli", ["show", "neighbors", "-f", "json"], { timeout: 3000, maxBuffer: 1024 * 1024 });
     const data = JSON.parse(String(stdout || "{}"));
