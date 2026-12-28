@@ -427,15 +427,16 @@ async function scanRange(
   onProgress: (scanned: number, found: number) => void
 ) {
   const info = cidrInfo(subnet);
-  if (!info) return { found: 0, partial: false, errors: 0 };
+  if (!info) return { found: 0, partial: false, errors: 0, failedIps: [] as string[] };
 
   const ips: string[] = [];
   for (let value = info.network + 1; value < info.broadcast; value += 1) ips.push(intToIp(value));
 
   let found = 0;
   let errors = 0;
+  const failedIps: string[] = [];
   for (let offset = 0; offset < ips.length; offset += CHUNK) {
-    if (expired()) return { found, partial: true, errors };
+    if (expired()) return { found, partial: true, errors, failedIps };
     const chunk = ips.slice(offset, offset + CHUNK);
 
     let alive: Array<{ ip: string; latencyMs: number | null }>;
@@ -472,9 +473,9 @@ async function scanRange(
       cfg.batchDelayMs,
       async (item) => {
         try {
-          return { host: await describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscoveredIps.has(item.ip)), error: false };
+          return { host: await describeHost(item.ip, item.latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscoveredIps.has(item.ip)), error: false, ip: item.ip };
         } catch {
-          return { host: null, error: true };
+          return { host: null, error: true, ip: item.ip };
         }
       },
       expired
@@ -482,6 +483,7 @@ async function scanRange(
     const batchErrors = hostResults.filter((item) => item.error).length;
     errors += batchErrors;
     state.progress.errors += batchErrors;
+    failedIps.push(...hostResults.filter((item) => item.error).map((item) => item.ip));
     const hosts = hostResults.flatMap((item) => item.host ? [item.host] : []);
 
     const now = new Date().toISOString();
@@ -544,10 +546,10 @@ async function scanRange(
     onProgress(probedCount, hosts.length);
     if (expired()) return { found, partial: true, errors };
   }
-  return { found, partial: false, errors };
+  return { found, partial: false, errors, failedIps };
 }
 
-async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string, activeDhcpIps: Set<string> = new Set()) {
+async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string, activeDhcpIps: Set<string> = new Set(), failedIps: Set<string> = new Set()) {
   // Passive mode only reads the ARP cache; absence there is not evidence that a host is offline.
   if (cfg.profile === "passive") return;
   const recentMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
@@ -558,7 +560,7 @@ async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt:
   );
   const now = new Date().toISOString();
   for (const host of missed) {
-    if (activeDhcpIps.has(host.ip)) continue;
+    if (activeDhcpIps.has(host.ip) || failedIps.has(host.ip)) continue;
     const nextMisses = Number(host.missed_scans || 0) + 1;
     await run(
       "UPDATE network_hosts SET missed_scans=?,reachable=CASE WHEN ?>=2 THEN 0 ELSE reachable END WHERE agent_id=? AND ip=? AND last_seen=?",
@@ -640,6 +642,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           : 100;
       });
       discoveredHosts += result.found;
+      result.failedIps.forEach((ip) => failedIps.add(ip));
       await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", [result.partial ? "partial" : "success", runId, range.subnet]);
       if (!result.partial) state.progress.completedRanges += 1;
       if (result.partial) partial = true;
@@ -777,7 +780,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
       );
       const activeDhcpIps = new Set(dhcpByIp.keys());
       for (const range of completedRanges) {
-        await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString(), activeDhcpIps);
+        await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString(), activeDhcpIps, failedIps);
       }
     }
 
