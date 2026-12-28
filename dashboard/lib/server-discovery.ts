@@ -561,8 +561,8 @@ async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt:
     if (activeDhcpIps.has(host.ip)) continue;
     const nextMisses = Number(host.missed_scans || 0) + 1;
     await run(
-      "UPDATE network_hosts SET missed_scans=? WHERE agent_id=? AND ip=? AND last_seen=?",
-      [nextMisses, SERVER_ID, host.ip, host.last_seen]
+      "UPDATE network_hosts SET missed_scans=?,reachable=CASE WHEN ?>=2 THEN 0 ELSE reachable END WHERE agent_id=? AND ip=? AND last_seen=?",
+      [nextMisses, nextMisses, SERVER_ID, host.ip, host.last_seen]
     );
     if (nextMisses >= 2) {
       await run(
