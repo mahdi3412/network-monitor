@@ -18,7 +18,7 @@ export default function ThemeToggle() {
     const next: Theme = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.dataset.theme = next;
-    window.localStorage.setItem("network-monitor-theme", next);
+    try { window.localStorage.setItem("network-monitor-theme", next); } catch {}
   }
 
   return (
