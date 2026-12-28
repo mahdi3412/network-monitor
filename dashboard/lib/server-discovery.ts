@@ -7,6 +7,7 @@ import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./net
 import { detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, planRanges, scanConfig, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
+import { mergeProbeResultsWithArp } from "./discovery-utils";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
 //  - passive: فقط جدول ARP و DNS (هیچ بسته‌ای به میزبان‌ها فرستاده نمی‌شود)
@@ -92,7 +93,7 @@ async function getArpTable() {
     } else {
       const { stdout } = await execFileAsync("ip", ["neigh"], { timeout: 3000 });
       for (const line of String(stdout || "").split(/\r?\n/)) {
-        const match = line.match(/^(\d+\.\d+\.\d+\.\d+) .* lladdr ([0-9a-f:]{17})\b/i);
+        const match = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+.*?lladdr\s+([0-9a-f:]{17})\s+(REACHABLE|STALE|DELAY|PROBE)\b/i);
         if (match) result.set(match[1], match[2].toLowerCase());
       }
     }
