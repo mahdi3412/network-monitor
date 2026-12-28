@@ -68,7 +68,7 @@ export default function TopologyPage() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const subnets = useMemo(() => (data?.nodes || []).filter((node) => node.kind === "subnet" || node.kind === "vlan"), [data]);
+  const subnets = useMemo(() => (data?.nodes || []).filter((node) => (node.kind === "subnet" || node.kind === "vlan") && [node.label,node.ip,node.vendor].join(" ").toLowerCase().includes(query.toLowerCase())), [data, query]);
   const devices = useMemo(() => (data?.nodes || []).filter((node) => !["server", "subnet", "vlan"].includes(node.kind)), [data]);
   const filtered = useMemo(() => devices.filter((node) => {
     const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" "),node.serviceDetails?.map((item)=>[item.product,item.version,item.banner].join(" ")).join(" ")].join(" ").toLowerCase();
@@ -171,7 +171,7 @@ export default function TopologyPage() {
                 const radius = isServer ? 25 : isSubnet ? 20 : 16;
                 return <g key={node.id} className="topology-node" onClick={() => setSelected(node)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") setSelected(node); }}>
                   <circle cx={node.x} cy={node.y} r={radius + (active ? 4 : 0)} fill={colors[node.kind] || colors.unknown} className="topology-node-circle" />
-                  <text x={node.x} y={node.y + 4} textAnchor="middle" className="topology-node-icon">{isServer ? "N" : isSubnet ? "⌘" : node.kind === "printer" ? "P" : node.kind === "router" ? "R" : node.kind === "switch" ? "S" : isVlan ? "V" : "•"}</text>
+                  <text x={node.x} y={node.y + 4} textAnchor="middle" className="topology-node-icon">{isServer ? "N" : isVlan ? "V" : isSubnet ? "⌘" : node.kind === "printer" ? "P" : node.kind === "router" ? "R" : node.kind === "switch" ? "S" : "•"}</text>
                   <text x={node.x} y={node.y + radius + 17} textAnchor="middle" className="topology-node-label">{node.label.length > 22 ? node.label.slice(0,20) + "…" : node.label}</text>
                   {!isSubnet && !isServer && <text x={node.x} y={node.y + radius + 30} textAnchor="middle" className="topology-node-ip">{node.ip || ""}</text>}
                   {node.status && <circle cx={node.x + radius - 2} cy={node.y - radius + 2} r="4" className={`topology-status topology-status-${node.status}`} />}
