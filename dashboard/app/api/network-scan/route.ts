@@ -31,7 +31,11 @@ export async function POST(request: Request) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ ok: false, error: "ساختار درخواست معتبر نیست." }, { status: 400 });
     const ip = String(body?.ip || "").trim();
     const subnet = String(body?.subnet || "").trim();
-    if (ip && subnet) return NextResponse.json({ ok: false, error: "فقط یک IP یا یک Subnet را در هر درخواست انتخاب کنید." }, { status: 400 });
+    const scope = String(body?.scope || "").trim();
+    if (ip && (subnet || scope)) return NextResponse.json({ ok: false, error: "برای اسکن یک IP، فقط فیلد ip را ارسال کنید." }, { status: 400 });
+    if (subnet && scope) return NextResponse.json({ ok: false, error: "برای اسکن یک Subnet، فقط فیلد subnet را ارسال کنید." }, { status: 400 });
+    if (!ip && !subnet && scope !== "all") return NextResponse.json({ ok: false, error: "برای اسکن کامل شبکه، scope=all را صریحاً ارسال کنید." }, { status: 400 });
+    if (scope && scope !== "all") return NextResponse.json({ ok: false, error: "محدوده اسکن نامعتبر است." }, { status: 400 });
     const result = ip ? await scanServerHost(ip) : await scanServerNetworks(subnet ? { subnet } : {});
     return NextResponse.json({ ok: true, ...result, ...serverScanStatus() }, {
       headers: { "Cache-Control": "no-store" }

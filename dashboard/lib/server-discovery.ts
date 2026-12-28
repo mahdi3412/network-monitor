@@ -9,7 +9,7 @@ import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan 
 import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, stableMacIdentity } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
-import { discoverMdns, discoverSsdp, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
+import { discoverMdns, discoverSsdp, enumerateInterfaces, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
  //  - passive: جدول ARP/DNS و IPv6 Neighbor Cache؛ DHCP Lease فقط در صورت تنظیم مجاز
@@ -671,6 +671,12 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         const localArp = await getArpTable();
         for (const item of localByIp.values()) {
           if (expired()) break;
+          const value = ipToInt(item.ip);
+          const inSelectedScope = value !== null && plan.ranges.some((range) => {
+            const info = cidrInfo(range.subnet);
+            return info && value > info.network && value < info.broadcast;
+          });
+          if (!inSelectedScope) continue;
           const mac = item.mac || localArp.get(item.ip) || "";
           const classification = classifyDevice({ hostname: item.hostname, mac, services: item.services, mdnsServices: item.services });
           const now = new Date().toISOString();
@@ -695,9 +701,20 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         }
       }
 
-      // IPv6 neighbor cache is passive OS evidence; no IPv6 range sweep is performed.
+      // IPv6 neighbor cache is passive OS evidence; only retain entries on interfaces
+      // whose IPv4 on-link ranges were included in this scan plan.
+      const selectedInterfaceNames = new Set(enumerateInterfaces().filter((entry) => {
+        if (entry.family !== "IPv4" || !entry.cidr) return false;
+        const address = ipToInt(entry.address);
+        return address !== null && plan.ranges.some((range) => {
+          if (range.source !== "server") return false;
+          const info = cidrInfo(range.subnet);
+          return info && address > info.network && address < info.broadcast;
+        });
+      }).map((entry) => entry.name.toLowerCase()));
       for (const neighbor of neighborTable) {
-        if (expired() || !neighbor.mac || !["REACHABLE", "DELAY", "PROBE"].includes(neighbor.state.toUpperCase())) continue;
+        const interfaceName = neighbor.interfaceName.replace(/^\d+\s*:\s*/, "").trim().toLowerCase();
+        if (expired() || !neighbor.mac || !interfaceName || !selectedInterfaceNames.has(interfaceName) || !["REACHABLE", "DELAY", "PROBE"].includes(neighbor.state.toUpperCase())) continue;
         const now = new Date().toISOString();
         const vendor = lookupMacVendor(neighbor.mac);
         const stableMac = stableMacIdentity(neighbor.mac);
