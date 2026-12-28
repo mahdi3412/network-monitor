@@ -79,6 +79,8 @@ async function refreshOne(type, serverUrl, agentId, agentKey) {
     try {
       const hardware = type === "hardware";
       const items = await collect(hardware ? HARDWARE_SCRIPT : SOFTWARE_SCRIPT, hardware ? 60000 : 90000);
+      // An empty snapshot can mean a temporary WMI/registry failure; never let it erase server data.
+      if (!items.length) throw new Error(type + " inventory collector returned an empty snapshot");
       await send(serverUrl, agentId, agentKey, type, items);
       nextAt[type] = Date.now() + (hardware ? HARDWARE_REFRESH_MS : SOFTWARE_REFRESH_MS);
     } catch (error) {
