@@ -548,6 +548,9 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
     const gatewayIps = new Set(await detectDefaultGatewayIps());
 
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
+    for (const range of plan.ranges) {
+      await run("INSERT OR REPLACE INTO network_scan_run_ranges(run_id,subnet,status) VALUES(?,?,?)", [runId, range.subnet, "pending"]);
+    }
 
     const now = new Date().toISOString();
     for (const range of plan.ranges) {
@@ -570,6 +573,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         break;
       }
       scannedRanges += 1;
+      await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", ["running", runId, range.subnet]);
       state.progress.currentRange = range.subnet;
       const result = await scanRange(runId, range.subnet, cfg, directoryByIp, gatewayIps, dhcpByIp, expired, (scanned, found) => {
         state.progress.scannedHosts += scanned;
@@ -579,6 +583,7 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           : 100;
       });
       discoveredHosts += result.found;
+      await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", [result.partial ? "partial" : "success", runId, range.subnet]);
       if (!result.partial) {
         state.progress.completedRanges += 1;
         await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString());
@@ -724,6 +729,7 @@ export async function scanServerHost(ip: string) {
       return { ok: true, found: false, ip, reason: "no-discovery-evidence" };
     }
     runId = await runWithId("INSERT INTO network_scan_runs(started_at,status) VALUES(?,?)", [state.startedAt, "running"]);
+    await run("INSERT OR REPLACE INTO network_scan_run_ranges(run_id,subnet,status) VALUES(?,?,?)", [runId, "single-ip:" + ip, "running"]);
     const host = await describeHost(ip, latencyMs, cfg, arp, directoryByIp, gatewayIps, dhcpByIp, tcpDiscovered);
     if (ipv6Neighbor && !host.mac) host.mac = ipv6Neighbor.mac;
     if (version === 6 && ipv6Neighbor) host.diagnostics.ipv6Neighbor = ipv6Neighbor.state.toLowerCase();
@@ -741,6 +747,7 @@ export async function scanServerHost(ip: string) {
     ]);
     await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       [runId, identityKey, SERVER_ID, ip, host.mac, host.hostname, host.deviceType, JSON.stringify(host.services), subnet, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics })]);
+    await run("UPDATE network_scan_run_ranges SET status=? WHERE run_id=? AND subnet=?", ["success", runId, "single-ip:" + ip]);
     await persistRunResult(runId, "success", 1, 1, 0);
     state.progress = { ...state.progress, phase: "completed", scannedHosts: 1, discoveredHosts: 1, completedRanges: 1, percent: 100, currentRange: null };
     return { ok: true, found: true, ip, hostname: host.hostname, deviceType: host.deviceType, confidence: host.confidence, runId };
