@@ -1,4 +1,6 @@
 const { execFile } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const HARDWARE_REFRESH_MS = 6 * 60 * 60 * 1000;
 const SOFTWARE_REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -6,6 +8,17 @@ const HARDWARE_RETRY_MS = 30 * 60 * 1000;
 const SOFTWARE_RETRY_MS = 60 * 60 * 1000;
 const nextAt = { hardware: 0, software: 0 };
 const inFlight = { hardware: null, software: null };
+
+// Persist collector diagnostics because the scheduled Agent runs without an interactive console.
+function logInventory(message) {
+  try {
+    const base = process.env.ProgramData
+      ? path.join(process.env.ProgramData, "NetworkMonitor")
+      : path.join(process.env.TEMP || ".", "NetworkMonitor");
+    fs.mkdirSync(base, { recursive: true });
+    fs.appendFileSync(path.join(base, "inventory.log"), new Date().toISOString() + " " + String(message).slice(0, 1000) + "\\n", "utf8");
+  } catch {}
+}
 
 const HARDWARE_SCRIPT = [
   "$ErrorActionPreference='SilentlyContinue'",
@@ -77,7 +90,11 @@ async function send(serverUrl, agentId, agentKey, inventoryType, items) {
     body: JSON.stringify({ agentId, inventoryType, collectedAt: new Date().toISOString(), items }),
     signal: AbortSignal.timeout(45000)
   });
-  if (!response.ok) throw new Error("inventory HTTP " + response.status);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error("inventory HTTP " + response.status + (detail ? ": " + detail.slice(0, 300) : ""));
+  }
+  return response.json().catch(() => ({}));
 }
 
 async function refreshOne(type, serverUrl, agentId, agentKey) {
@@ -89,10 +106,12 @@ async function refreshOne(type, serverUrl, agentId, agentKey) {
       const items = await collect(hardware ? HARDWARE_SCRIPT : SOFTWARE_SCRIPT, hardware ? 60000 : 90000);
       // An empty snapshot can mean a temporary WMI/registry failure; never let it erase server data.
       if (!items.length) throw new Error(type + " inventory collector returned an empty snapshot");
-      await send(serverUrl, agentId, agentKey, type, items);
+      const result = await send(serverUrl, agentId, agentKey, type, items);
+      logInventory(type + " inventory uploaded: collected=" + items.length + ", accepted=" + (Number(result?.itemCount) || 0));
       nextAt[type] = Date.now() + (hardware ? HARDWARE_REFRESH_MS : SOFTWARE_REFRESH_MS);
     } catch (error) {
       nextAt[type] = Date.now() + (type === "hardware" ? HARDWARE_RETRY_MS : SOFTWARE_RETRY_MS);
+      logInventory(type + " inventory FAILED: " + (error?.stack || error?.message || error));
       throw error;
     } finally {
       inFlight[type] = null;
