@@ -7,7 +7,7 @@ import { configuredNetworkRanges, persistedConfiguredNetworkRanges } from "./net
 import { detectDefaultGatewayIps, detectServerRanges } from "./server-network";
 import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan } from "./scan-config";
 import { mapInBatches, sleep } from "./throttle";
-import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp } from "./discovery-utils";
+import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, stableMacIdentity } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
 import { discoverMdns, discoverSsdp, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 
@@ -442,8 +442,8 @@ async function scanRange(
         "SELECT last_seen,mac,device_type,services FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1",
         [SERVER_ID, host.ip]
       );
-      const previousMac = String(previous[0]?.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
-      const currentMac = String(host.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+      const previousMac = stableMacIdentity(previous[0]?.mac || "");
+      const currentMac = stableMacIdentity(host.mac || "");
       const previousIpForMac = currentMac.length === 12
         ? await all<{ ip: string; last_seen: string }>("SELECT ip,last_seen FROM network_hosts WHERE agent_id=? AND mac=? AND ip<>? ORDER BY last_seen DESC LIMIT 1", [SERVER_ID, host.mac, host.ip])
         : [];
@@ -478,7 +478,7 @@ async function scanRange(
         SERVER_ID, host.ip, host.hostname, host.username, host.mac, "server", subnet, host.method,
         JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now, now, now,
         host.vendor, host.confidence, JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }),
-        currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip
+        currentMac ? "mac:" + currentMac : "ip:" + host.ip
       ]);
       const identityKey = currentMac && currentMac.length === 12 ? "mac:" + currentMac : "ip:" + host.ip;
       await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -608,7 +608,8 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         const mac = item.mac || localArp.get(item.ip) || "";
         const classification = classifyDevice({ hostname: item.hostname, mac, services: item.services, mdnsServices: item.services });
         const now = new Date().toISOString();
-        const identityKey = mac ? "mac:" + mac.toLowerCase().replace(/[^0-9a-f]/g, "") : "ip:" + item.ip;
+        const stableMac = stableMacIdentity(mac);
+        const identityKey = stableMac ? "mac:" + stableMac : "ip:" + item.ip;
         const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, item.ip]);
         if (!previous.length) {
           await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -632,7 +633,8 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
         if (expired() || !neighbor.mac) continue;
         const now = new Date().toISOString();
         const vendor = lookupMacVendor(neighbor.mac);
-        const identityKey = "mac:" + neighbor.mac.toLowerCase().replace(/[^0-9a-f]/g, "");
+        const stableMac = stableMacIdentity(neighbor.mac);
+        const identityKey = stableMac ? "mac:" + stableMac : "ip:" + neighbor.ip;
         await run(UPSERT_HOST, [
           SERVER_ID, neighbor.ip, "", "", neighbor.mac, neighbor.interfaceName, "", "ipv6-neighbor",
           JSON.stringify({ ipv6Neighbor: neighbor.state.toLowerCase(), icmp: "not-probed" }),
@@ -723,7 +725,8 @@ export async function scanServerHost(ip: string) {
     if (ipv6Neighbor && !host.mac) host.mac = ipv6Neighbor.mac;
     if (version === 6 && ipv6Neighbor) host.diagnostics.ipv6Neighbor = ipv6Neighbor.state.toLowerCase();
     const now = new Date().toISOString();
-    const identityKey = host.mac ? "mac:" + host.mac.toLowerCase().replace(/[^0-9a-f]/g, "") : "ip:" + ip;
+    const stableMac = stableMacIdentity(host.mac);
+    const identityKey = stableMac ? "mac:" + stableMac : "ip:" + ip;
     const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
     const existing = await all<{ subnet: string | null }>("SELECT subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
     subnet = subnet || existing[0]?.subnet || "";
