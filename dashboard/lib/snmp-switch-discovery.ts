@@ -40,6 +40,7 @@ const OID = {
   bridgePortIfIndex: "1.3.6.1.2.1.17.1.4.1.2",
   bridgeFdbPort: "1.3.6.1.2.1.17.4.3.1.2",
   vlanFdbPort: "1.3.6.1.2.1.17.7.1.2.2.1.2",
+  vlanFdbId: "1.3.6.1.2.1.17.7.1.4.2.1.3",
   vlanStaticName: "1.3.6.1.2.1.17.7.1.4.3.1.1",
   lldpChassis: "1.0.8802.1.1.2.1.4.1.1.5",
   lldpPort: "1.0.8802.1.1.2.1.4.1.1.7",
@@ -257,7 +258,7 @@ function mapNeighborRows(
 export function parseSwitchTables(input: {
   ip: string; sysName: string; sysDescr: string; sysObjectId: string;
   ifNames: SnmpVarBind[]; ifDescrs: SnmpVarBind[]; bridgePorts: SnmpVarBind[];
-  bridgeFdb: SnmpVarBind[]; vlanFdb: SnmpVarBind[]; vlanNames: SnmpVarBind[];
+  bridgeFdb: SnmpVarBind[]; vlanFdb: SnmpVarBind[]; vlanFdbIds: SnmpVarBind[]; vlanNames: SnmpVarBind[];
   lldpChassis: SnmpVarBind[]; lldpNames: SnmpVarBind[]; lldpPorts: SnmpVarBind[]; lldpDescriptions: SnmpVarBind[];
   cdpNames: SnmpVarBind[]; cdpPorts: SnmpVarBind[]; cdpPlatforms: SnmpVarBind[];
 }): SnmpSwitchDiscovery {
@@ -268,10 +269,11 @@ export function parseSwitchTables(input: {
   for (const [ifIndex, name] of ifNames) ifToName.set(Number(ifIndex), name);
   for (const [ifIndex, name] of ifDescrs) if (!ifToName.has(Number(ifIndex))) ifToName.set(Number(ifIndex), name);
   const vlanNames = new Map(input.vlanNames.map((item) => [Number(suffix(item.oid, OID.vlanStaticName)[0]), item.value]));
+  const fdbToVlan = new Map(input.vlanFdbIds.map((item) => [Number(item.value), Number(suffix(item.oid, OID.vlanFdbId)[0])]));
   const ports = new Map<string, SwitchPortLearning>();
   const addFdb = (item: SnmpVarBind, root: string, vlanAware: boolean) => {
     const index = suffix(item.oid, root);
-    const vlanId = vlanAware ? index[0] : null;
+    const vlanId = vlanAware ? fdbToVlan.get(index[0]) ?? null : null;
     const mac = macFromSuffix(vlanAware ? index.slice(1) : index);
     const bridgePort = Number(item.value);
     if (!mac || !Number.isInteger(bridgePort) || bridgePort <= 0) return;
@@ -284,7 +286,8 @@ export function parseSwitchTables(input: {
   for (const item of input.vlanFdb) addFdb(item, OID.vlanFdbPort, true);
   const vlanIds = new Set<number>([
     ...input.vlanNames.map((item) => Number(suffix(item.oid, OID.vlanStaticName)[0])),
-    ...input.vlanFdb.map((item) => Number(suffix(item.oid, OID.vlanFdbPort)[0]))
+    ...input.vlanFdbIds.map((item) => Number(suffix(item.oid, OID.vlanFdbId)[0])),
+    ...Array.from(fdbToVlan.values())
   ].filter((id) => Number.isInteger(id) && id > 0 && id <= 4094));
   const vlans = Array.from(vlanIds).sort((a,b)=>a-b).map((vlanId) => ({ vlanId, name: vlanNames.get(vlanId) || "" }));
   const lldp = mapNeighborRows("LLDP", input.lldpChassis, input.lldpNames, input.lldpPorts, input.lldpDescriptions, OID.lldpChassis);
@@ -320,10 +323,10 @@ export async function discoverSnmpSwitch(ip: string, community = String(process.
     scalar(ip, community, OID.sysName), scalar(ip, community, OID.sysDescr), scalar(ip, community, OID.sysObjectId)
   ]);
   if (!sysName && !sysDescr && !sysObjectId) return null;
-  const [ifNames, ifDescrs, bridgePorts, bridgeFdb, vlanFdb, vlanNames, lldpChassis, lldpNames, lldpPorts, lldpDescriptions, cdpNames, cdpPorts, cdpPlatforms] = await Promise.all([
+  const [ifNames, ifDescrs, bridgePorts, bridgeFdb, vlanFdb, vlanFdbIds, vlanNames, lldpChassis, lldpNames, lldpPorts, lldpDescriptions, cdpNames, cdpPorts, cdpPlatforms] = await Promise.all([
     walk(ip, community, OID.ifName, 256), walk(ip, community, OID.ifDescr, 256),
     walk(ip, community, OID.bridgePortIfIndex, 256), walk(ip, community, OID.bridgeFdbPort, 512),
-    walk(ip, community, OID.vlanFdbPort, 512), walk(ip, community, OID.vlanStaticName, 128),
+    walk(ip, community, OID.vlanFdbPort, 512), walk(ip, community, OID.vlanFdbId, 128), walk(ip, community, OID.vlanStaticName, 128),
     walk(ip, community, OID.lldpChassis, 128), walk(ip, community, OID.lldpSystemName, 128),
     walk(ip, community, OID.lldpPort, 128), walk(ip, community, OID.lldpPortDescription, 128),
     walk(ip, community, OID.cdpDeviceId, 128), walk(ip, community, OID.cdpDevicePort, 128),
@@ -331,7 +334,7 @@ export async function discoverSnmpSwitch(ip: string, community = String(process.
   ]);
   return parseSwitchTables({
     ip, sysName, sysDescr, sysObjectId, ifNames, ifDescrs, bridgePorts, bridgeFdb,
-    vlanFdb, vlanNames, lldpChassis, lldpNames, lldpPorts, lldpDescriptions,
+    vlanFdb, vlanFdbIds, vlanNames, lldpChassis, lldpNames, lldpPorts, lldpDescriptions,
     cdpNames, cdpPorts, cdpPlatforms
   });
 }
