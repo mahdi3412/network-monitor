@@ -877,7 +877,7 @@ export async function scanServerHost(ip: string) {
     }
     await run(UPSERT_HOST, [
       SERVER_ID, ip, host.hostname, host.username, host.mac, "server-rescan", subnet, host.method,
-      JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, 1, now,
+      JSON.stringify(host.diagnostics), host.deviceType, JSON.stringify(host.services), host.latencyMs, (host.latencyMs !== null || host.method.includes("tcp-connect")) ? 1 : 0, now,
       previous[0]?.last_seen || now, now, host.vendor, host.confidence,
       JSON.stringify({ methods: host.method.split("+"), evidence: host.evidence, diagnostics: host.diagnostics }), identityKey
     ]);
