@@ -255,7 +255,22 @@ export async function getLldpNeighbors(): Promise<Array<{ interfaceName: string;
 
 export type DhcpLease = { ip: string; mac: string; hostname: string; state: string; expiresAt: string };
 
+let dhcpCache: { at: number; value: { status: "disabled" | "unsupported" | "success" | "error"; leases: DhcpLease[] } } | null = null;
+let dhcpPending: Promise<{ status: "disabled" | "unsupported" | "success" | "error"; leases: DhcpLease[] }> | null = null;
+
 export async function getDhcpLeases(): Promise<{ status: "disabled" | "unsupported" | "success" | "error"; leases: DhcpLease[] }> {
+  if (dhcpCache && Date.now() - dhcpCache.at < 30_000) return dhcpCache.value;
+  if (!dhcpPending) dhcpPending = readDhcpLeases();
+  try {
+    const value = await dhcpPending;
+    dhcpCache = { at: Date.now(), value };
+    return value;
+  } finally {
+    dhcpPending = null;
+  }
+}
+
+async function readDhcpLeases(): Promise<{ status: "disabled" | "unsupported" | "success" | "error"; leases: DhcpLease[] }> {
   const server = String(process.env.NETWORK_DHCP_SERVER || "").trim();
   const scope = String(process.env.NETWORK_DHCP_SCOPE || "").trim();
   if (!server || !scope) return { status: "disabled", leases: [] };
