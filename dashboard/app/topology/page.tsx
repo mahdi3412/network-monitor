@@ -70,16 +70,16 @@ export default function TopologyPage() {
 
   const subnets = useMemo(() => (data?.nodes || []).filter((node) => node.kind === "subnet"), [data]);
   const devices = useMemo(() => (data?.nodes || []).filter((node) => node.kind !== "server" && node.kind !== "subnet"), [data]);
-  const unmappedDevices = useMemo(() => {
-    const mapped = new Set((data?.edges || []).filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
-    return filtered.filter((node) => !mapped.has(node.id));
-  }, [data, filtered]);
   const filtered = useMemo(() => devices.filter((node) => {
     const text = [node.label,node.ip,node.ips?.join(" "),node.mac,node.vendor,node.subnet,typeLabels[node.kind],node.services?.join(" "),node.serviceDetails?.map((item)=>[item.product,item.version,item.banner].join(" ")).join(" ")].join(" ").toLowerCase();
     const confidenceMatch = confidence === "all" || (confidence === "high" ? node.confidence >= 0.75 : confidence === "medium" ? node.confidence >= 0.5 && node.confidence < 0.75 : node.confidence < 0.5);
     const managementMatch = management === "all" || (management === "agent" ? Boolean(node.agentManaged) : !node.agentManaged);
     return text.includes(query.toLowerCase()) && (status === "all" || node.status === status) && (deviceType === "all" || node.kind === deviceType) && managementMatch && confidenceMatch;
   }), [devices, query, status, deviceType, management, confidence]);
+  const unmappedDevices = useMemo(() => {
+    const mapped = new Set((data?.edges || []).filter((edge) => edge.relation === "subnet-membership").map((edge) => edge.source));
+    return filtered.filter((node) => !mapped.has(node.id));
+  }, [data, filtered]);
 
   const positioned = useMemo(() => {
     if (!data) return { width: 1100, height: 500, nodes: [] as Positioned[], edges: [] as Edge[] };
