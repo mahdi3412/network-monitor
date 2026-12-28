@@ -66,6 +66,11 @@ export default function ClientsPage() {
   }
 
   useEffect(() => {
+    const initialQuery = new URLSearchParams(window.location.search).get("q");
+    if (initialQuery) setFilters((current) => ({ ...current, q: initialQuery }));
+  }, []);
+
+  useEffect(() => {
     let active = true;
     const params = new URLSearchParams({
       q: filters.q,
