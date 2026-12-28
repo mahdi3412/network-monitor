@@ -395,7 +395,7 @@ async function persistRunResult(runId: number, status: "success" | "partial" | "
 }
 
 const UPSERT_HOST =
-  "INSERT INTO network_hosts(agent_id,ip,hostname,username,mac,adapter,subnet,method,identity_diagnostics,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen,device_vendor,detection_confidence,evidence_json,identity_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE network_hosts.username END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,subnet=excluded.subnet,method=excluded.method,identity_diagnostics=excluded.identity_diagnostics,device_type=CASE WHEN excluded.detection_confidence>=network_hosts.detection_confidence THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=1,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen,missed_scans=0,device_vendor=COALESCE(NULLIF(excluded.device_vendor,''),network_hosts.device_vendor),detection_confidence=MAX(network_hosts.detection_confidence,excluded.detection_confidence),evidence_json=excluded.evidence_json,identity_key=excluded.identity_key";
+  "INSERT INTO network_hosts(agent_id,ip,hostname,username,mac,adapter,subnet,method,identity_diagnostics,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen,device_vendor,detection_confidence,evidence_json,identity_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE network_hosts.username END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,subnet=excluded.subnet,method=excluded.method,identity_diagnostics=excluded.identity_diagnostics,device_type=CASE WHEN excluded.detection_confidence>=network_hosts.detection_confidence THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' OR excluded.identity_diagnostics LIKE '%\"tcpServices\"%' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=1,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen,missed_scans=0,device_vendor=COALESCE(NULLIF(excluded.device_vendor,''),network_hosts.device_vendor),detection_confidence=MAX(network_hosts.detection_confidence,excluded.detection_confidence),evidence_json=excluded.evidence_json,identity_key=excluded.identity_key";
 
 async function loadDirectoryByIp(): Promise<DirectoryByIp> {
   // همگام‌سازی AD برای هر کامپیوتر IP ثبت می‌کند؛ از آن به‌عنوان آخرین منبع نام استفاده می‌شود
@@ -482,8 +482,14 @@ async function scanRange(
         ? await all<{ ip: string; last_seen: string }>("SELECT ip,last_seen FROM network_hosts WHERE agent_id=? AND lower(replace(replace(mac,':',''),'-',''))=? AND ip<>? ORDER BY last_seen DESC LIMIT 1", [SERVER_ID, currentMac, host.ip])
         : [];
       if (previousIpForMac.length) {
-        await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-          ["device_ip_changed","warning","آدرس IP دستگاه تغییر کرده است",[host.hostname || host.ip, previousIpForMac[0].ip + " → " + host.ip, "MAC: " + host.mac].join(" · "),SERVER_ID,host.ip,now]);
+        const existingChange = await all<{ id: number }>(
+          "SELECT id FROM network_events WHERE event_type='device_ip_changed' AND agent_id=? AND ip=? AND description LIKE ? AND created_at>=? LIMIT 1",
+          [SERVER_ID, host.ip, "%" + currentMac + "%", previousIpForMac[0].last_seen]
+        );
+        if (!existingChange.length) {
+          await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+            ["device_ip_changed","warning","آدرس IP دستگاه تغییر کرده است",[host.hostname || host.ip, previousIpForMac[0].ip + " → " + host.ip, "MAC: " + currentMac].join(" · "),SERVER_ID,host.ip,now]);
+        }
       }
       const previousServices = (() => { try { return JSON.parse(previous[0]?.services || "[]").sort().join(","); } catch { return ""; } })();
       const currentServices = [...host.services].sort().join(",");
