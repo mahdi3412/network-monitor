@@ -460,8 +460,7 @@ async function scanRange(
           async (ip) => ({ ip, open: await tcpConnectDiscovery(ip) }),
           expired
         );
-        probedCount += tcpResults.length;
-        for (const result of tcpResults if (result.open) { alive.push({ ip: result.ip, latencyMs: null }); tcpDiscoveredIps.add(result.ip); }
+        for (const result of tcpResults) if (result.open) { alive.push({ ip: result.ip, latencyMs: null }); tcpDiscoveredIps.add(result.ip); }
       }
     }
     if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true, errors }; continue; }
