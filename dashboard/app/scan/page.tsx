@@ -12,6 +12,7 @@ type Enumeration = {
   ipv4: {onLink:string[];routed:string[];defaultGateways:string[]};
   ipv6: {interfaces:Array<any>;neighbors:Array<{ip:string;mac:string;state:string;interfaceName:string}>};
   lldp: {available:boolean;neighbors:Array<{interfaceName:string;systemName:string;portId:string;chassisId:string}>};
+  dhcp: {status:string;leases:Array<{ip:string;mac:string;hostname:string;state:string;expiresAt:string}>};
   limitations: string[];
 };
 type Changes = { currentRun:any; previousRun:any; newDevices:any[]; disappearedDevices:any[]; changedDevices:any[]; note?:string|null };
