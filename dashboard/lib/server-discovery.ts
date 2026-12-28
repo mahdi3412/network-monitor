@@ -9,6 +9,7 @@ import { cidrInfo, intToIp, planRanges, type ScanConfig, type ScanPlan } from ".
 import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
+import { discoverMdns, discoverSsdp, getIpv6NeighborTable } from "./local-discovery";
 
 // اسکن شبکه سمت سرور — طراحی «امن»:
 //  - passive: فقط جدول ARP و DNS (هیچ بسته‌ای به میزبان‌ها فرستاده نمی‌شود)
@@ -495,6 +496,61 @@ export async function scanServerNetworks() {
         await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString());
       }
       if (result.partial) partial = true;
+    }
+
+    // Multicast discovery is deliberately bounded to one mDNS query and one SSDP M-SEARCH per run.
+    // It is disabled in passive mode; it never sweeps multicast groups or arbitrary ports.
+    if (!expired() && cfg.profile !== "passive") {
+      const [mdnsRecords, ssdpRecords, neighborTable] = await Promise.all([
+        discoverMdns(), discoverSsdp(), getIpv6NeighborTable()
+      ]);
+      const localByIp = new Map<string, { ip: string; hostname: string; mac: string; services: string[]; methods: string[]; evidence: string[] }>();
+      for (const item of [...mdnsRecords, ...ssdpRecords]) {
+        const current = localByIp.get(item.ip) || { ip: item.ip, hostname: "", mac: "", services: [], methods: [], evidence: [] };
+        current.hostname ||= item.hostname;
+        current.mac ||= item.mac;
+        current.services = Array.from(new Set([...current.services, ...item.services]));
+        current.methods = Array.from(new Set([...current.methods, item.method]));
+        current.evidence = Array.from(new Set([...current.evidence, ...item.evidence]));
+        localByIp.set(item.ip, current);
+      }
+      const localArp = await getArpTable();
+      for (const item of localByIp.values()) {
+        if (expired()) break;
+        const mac = item.mac || localArp.get(item.ip) || "";
+        const classification = classifyDevice({ hostname: item.hostname, mac, services: item.services, mdnsServices: item.services });
+        const now = new Date().toISOString();
+        const identityKey = mac ? "mac:" + mac.toLowerCase().replace(/[^0-9a-f]/g, "") : "ip:" + item.ip;
+        const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, item.ip]);
+        if (!previous.length) {
+          await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+            ["device_discovered", "info", "دستگاه با کشف محلی mDNS/SSDP شناسایی شد", [item.hostname || item.ip, item.methods.join("+"), item.services.join(", ")].filter(Boolean).join(" · "), SERVER_ID, item.ip, now]);
+        }
+        await run(UPSERT_HOST, [
+          SERVER_ID, item.ip, item.hostname, "", mac, "multicast", "", item.methods.join("+"),
+          JSON.stringify({ mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed", icmp: "not-probed" }),
+          classification.deviceType, JSON.stringify(item.services), null, 1, now, now, now,
+          classification.vendor, classification.confidence,
+          JSON.stringify({ methods: item.methods, evidence: item.evidence, diagnostics: { mdns: item.methods.includes("mdns") ? "success" : "not-observed", ssdp: item.methods.includes("ssdp") ? "success" : "not-observed" } }),
+          identityKey
+        ]);
+        discoveredHosts += previous.length ? 0 : 1;
+      }
+
+      // IPv6 neighbor cache is passive OS evidence; no IPv6 range sweep is performed.
+      for (const neighbor of neighborTable) {
+        if (expired() || !neighbor.mac) continue;
+        const now = new Date().toISOString();
+        const vendor = lookupMacVendor(neighbor.mac);
+        const identityKey = "mac:" + neighbor.mac.toLowerCase().replace(/[^0-9a-f]/g, "");
+        await run(UPSERT_HOST, [
+          SERVER_ID, neighbor.ip, "", "", neighbor.mac, neighbor.interfaceName, "", "ipv6-neighbor",
+          JSON.stringify({ ipv6Neighbor: neighbor.state.toLowerCase(), icmp: "not-probed" }),
+          "unknown", "[]", null, 1, now, now, now, vendor, 0.25,
+          JSON.stringify({ methods: ["ipv6-neighbor"], evidence: ["os-neighbor-cache", neighbor.state], diagnostics: { ipv6Neighbor: neighbor.state.toLowerCase() } }),
+          identityKey
+        ]);
+      }
     }
 
     const cancelled = state.cancelRequested;
