@@ -211,6 +211,7 @@ function parseSnmpSysName(packet: Buffer): string {
 }
 
 async function getSnmpIdentity(ip: string) {
+  if (net.isIP(ip) !== 4) return { hostname: "", status: "unsupported" };
   const community = String(process.env.NETWORK_SNMP_COMMUNITY || "").trim();
   if (!community) return { hostname: "", status: "disabled" };
 
@@ -306,7 +307,7 @@ async function describeHost(
   const diagnostics: Record<string, string> = { reverseDns: hostname ? "success" : "none", arp: mac ? "success" : "none", icmp: latencyMs === null ? "no-response" : "success", tcpConnect: tcpDiscovered ? "success" : cfg.profile === "full" ? "no-response" : "skipped" };
 
   // NetBIOS فقط وقتی DNS نام را نداشت و فقط در پروفایل‌هایی که به میزبان بسته می‌فرستند
-  if (cfg.profile !== "passive" && !hostname) {
+  if (cfg.profile !== "passive" && !hostname && net.isIP(ip) === 4) {
     const netbios = await getNetbiosIdentity(ip);
     hostname = netbios.hostname;
     username = netbios.username;
