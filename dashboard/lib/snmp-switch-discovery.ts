@@ -212,7 +212,7 @@ async function request(ip: string, community: string, oid: string, timeoutMs: nu
 async function walk(ip: string, community: string, root: string, maxRows = 256): Promise<SnmpVarBind[]> {
   const result: SnmpVarBind[] = [];
   let cursor = root;
-  for (let page = 0; page < 16 && result.length < maxRows; page++) {
+  for (let page = 0; page < Math.ceil(maxRows / 20) + 1 && result.length < maxRows; page++) {
     const bindings = await request(ip, community, cursor, 1300);
     if (!bindings.length) break;
     let advanced = false;
