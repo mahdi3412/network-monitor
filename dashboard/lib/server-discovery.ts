@@ -263,7 +263,8 @@ async function probeServiceDetails(ip: string, services: string[]): Promise<Serv
     { name: "REDIS", port: 6379, request: "INFO server\r\n" },
     { name: "HTTP-ALT", port: 8080, request: httpRequest },
     { name: "WINRM", port: 5985, request: "HEAD /wsman HTTP/1.0\r\nHost: " + ip + "\r\nConnection: close\r\n\r\n" },
-    { name: "LDAP", port: 389, request: "" }
+    { name: "LDAP", port: 389, request: "" },
+    { name: "SIP", port: 5060, request: "OPTIONS sip:" + ip + " SIP/2.0\r\nVia: SIP/2.0/TCP network-monitor.local;branch=z9hG4bKnm1\r\nFrom: <sip:probe@network-monitor.local>;tag=nm1\r\nTo: <sip:" + ip + ">\r\nCall-ID: nm-probe@network-monitor.local\r\nCSeq: 1 OPTIONS\r\nMax-Forwards: 1\r\nContent-Length: 0\r\n\r\n" }
   ].filter((probe) => services.includes(probe.name));
   const plain = await mapInBatches(probes, 2, 0, async (probe) => {
     const banner = await readServiceBanner(ip, probe.port, probe.request);
