@@ -25,6 +25,12 @@ type TopologyEdge = {
   confidence: number; evidence: string[]; physical: boolean;
 };
 
+function normalizeMacAddress(value: string) {
+  const hex = String(value || "").replace(/[^a-f0-9]/gi, "").toLowerCase();
+  if (hex.length !== 12) return "";
+  return hex.match(/.{2}/g)?.join(":") || "";
+}
+
 function parseJson(value: string | null, fallback: any) {
   try { return value ? JSON.parse(value) : fallback; } catch { return fallback; }
 }
@@ -169,9 +175,9 @@ export async function GET() {
       switchNode = { id, kind: "switch", label: String(row.switch_hostname || "SNMP switch"), ip: switchIp, confidence: 0.82, status: "unknown", agentManaged: false, evidence: ["snmp-bridge-forwarding-table"], diagnostics: { snmpFdb: "success" } };
       nodes.push(switchNode);
     }
-    const endpointMac = stableMacIdentity(String(row.endpoint_mac || ""));
+    const endpointMac = normalizeMacAddress(String(row.endpoint_mac || ""));
     if (!endpointMac) continue;
-    let endpointNode = nodes.find((node) => stableMacIdentity(node.mac || "") === endpointMac);
+    let endpointNode = nodes.find((node) => normalizeMacAddress(node.mac || "") === endpointMac);
     if (!endpointNode) {
       const id = "device:mac:" + endpointMac;
       endpointNode = { id, kind: "unknown", label: "Unmanaged " + endpointMac, mac: endpointMac, confidence: 0.78, status: "unknown", agentManaged: false, evidence: ["snmp-fdb-learned-mac"], diagnostics: { snmpFdb: "success" } };
