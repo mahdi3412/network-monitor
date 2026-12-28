@@ -12,7 +12,7 @@ export const revalidate = 0;
 type HostRow = {
   agent_id: string; ip: string; hostname: string | null; mac: string | null; subnet: string | null;
   device_type: string | null; device_vendor: string | null; detection_confidence: number | null;
-  evidence_json: string | null; services: string | null; method: string | null;
+  evidence_json: string | null; identity_diagnostics: string | null; services: string | null; method: string | null;
   last_seen: string; reachable: number; missed_scans?: number;
 };
 type TopologyNode = {
@@ -47,7 +47,7 @@ function deviceLabel(type: string, hostname: string | null, ip: string) {
 export async function GET() {
   await initDb();
   const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors] = await Promise.all([
-    all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,services,method,last_seen,reachable,missed_scans
+    all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,identity_diagnostics,services,method,last_seen,reachable,missed_scans
       FROM network_hosts ORDER BY last_seen DESC`),
     all<any>("SELECT agent_id,ip,mac,hostname,os,os_version,last_seen FROM clients ORDER BY last_seen DESC"),
     all<any>("SELECT subnet,source,last_seen FROM network_ranges WHERE agent_id<>'__server_config__' ORDER BY subnet"),
