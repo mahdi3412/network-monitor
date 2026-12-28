@@ -107,10 +107,9 @@ let cachedGateways: { at: number; ips: string[] } | null = null;
 export async function detectDefaultGatewayIps(): Promise<string[]> {
   if (cachedGateways && Date.now() - cachedGateways.at < 60_000) return cachedGateways.ips;
   try {
-    const command = process.platform === "win32"
-      ? ["route", ["print", "-4"] as string[]]
-      : ["ip", ["-4", "route"] as string[]];
-    const { stdout } = await execFileAsync(command[0], command[1], { windowsHide: true, timeout: 3000 });
+    const executable = process.platform === "win32" ? "route" : "ip";
+    const args = process.platform === "win32" ? ["print", "-4"] : ["-4", "route"];
+    const { stdout } = await execFileAsync(executable, args, { windowsHide: true, timeout: 3000 });
     const ips = parseDefaultGatewayIps(process.platform, String(stdout || ""));
     cachedGateways = { at: Date.now(), ips };
     return ips;
