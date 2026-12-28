@@ -33,3 +33,19 @@ jobs:
           AGENT_ENROLLMENT_TOKEN: ci-only-agent-token-not-used-in-production-2026
           NEXT_TELEMETRY_DISABLED: 1
         run: npm run build
+
+  windows-validation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Parse and execute hardware/software collectors
+        shell: pwsh
+        run: ./client/scripts/validate-inventory.ps1
+      - name: Verify backup test is included in test suite
+        run: npm test
