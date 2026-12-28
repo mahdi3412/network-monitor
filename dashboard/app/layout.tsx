@@ -75,7 +75,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <div className="topbar-title">مدیریت و پایش زیرساخت شبکه</div>
               </div>
               <div className="topbar-actions">
-                <ThemeToggle />\n                <a className="topbar-action" href="/clients">مدیریت کلاینت‌ها</a>
+                <ThemeToggle />
+                <a className="topbar-action" href="/clients">مدیریت کلاینت‌ها</a>
                 <a className="topbar-action topbar-action-primary" href="/inventory">مشاهده دارایی‌ها</a>
               </div>
             </header>
