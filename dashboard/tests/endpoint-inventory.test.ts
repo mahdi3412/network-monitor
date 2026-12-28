@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { normalizeHardware, normalizeSoftware, validAgentKey } from "../lib/endpoint-inventory";
+import { hasUsableInventory, normalizeHardware, normalizeSoftware, validAgentKey } from "../lib/endpoint-inventory";
 
 test("hardware inventory keeps supported component types and preserves unknown capacity", () => {
   const rows = normalizeHardware([
@@ -34,4 +34,11 @@ test("agent inventory authentication compares the stored SHA-256 key hash", () =
   assert.equal(validAgentKey(key, hash), true);
   assert.equal(validAgentKey(key + "00", hash), false);
   assert.equal(validAgentKey("not-a-key", hash), false);
+});
+
+test("empty or fully-invalid inventory snapshots are rejected before replacing stored data", () => {
+  assert.equal(hasUsableInventory([]), false);
+  assert.equal(hasUsableInventory(normalizeHardware([{ componentType: "unknown" }], "2026-12-27T00:00:00.000Z")), false);
+  assert.equal(hasUsableInventory(normalizeSoftware([{ name: "" }], "2026-12-27T00:00:00.000Z")), false);
+  assert.equal(hasUsableInventory(normalizeSoftware([{ name: "Browser" }], "2026-12-27T00:00:00.000Z")), true);
 });
