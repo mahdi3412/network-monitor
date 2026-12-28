@@ -388,7 +388,7 @@ async function scanRange(
         [SERVER_ID, host.ip]
       );
       const previousSeen = previous[0]?.last_seen ? new Date(previous[0].last_seen).getTime() : 0;
-      const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
+      const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 2 * 1000);
       if (!previous.length) {
         await run(
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -409,6 +409,29 @@ async function scanRange(
     onProgress(probedCount, hosts.length);
   }
   return { found, partial: false };
+}
+
+async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string) {
+  const recentMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
+  const cutoff = new Date(new Date(scanStartedAt).getTime() - recentMs).toISOString();
+  const missed = await all<{ ip: string; hostname: string | null; last_seen: string; missed_scans: number }>(
+    "SELECT ip,hostname,last_seen,COALESCE(missed_scans,0) AS missed_scans FROM network_hosts WHERE agent_id=? AND subnet=? AND last_seen<? AND last_seen>=? AND COALESCE(missed_scans,0)<2",
+    [SERVER_ID, subnet, scanStartedAt, cutoff]
+  );
+  const now = new Date().toISOString();
+  for (const host of missed) {
+    const nextMisses = Number(host.missed_scans || 0) + 1;
+    await run(
+      "UPDATE network_hosts SET missed_scans=? WHERE agent_id=? AND ip=? AND last_seen=?",
+      [nextMisses, SERVER_ID, host.ip, host.last_seen]
+    );
+    if (nextMisses >= 2) {
+      await run(
+        "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+        ["device_unreachable", "warning", "دستگاه در دو اسکن متوالی پاسخ نداده است", [host.hostname || host.ip, "Subnet: " + subnet].join(" · "), SERVER_ID, host.ip, now]
+      );
+    }
+  }
 }
 
 export async function scanServerNetworks() {
@@ -465,7 +488,10 @@ export async function scanServerNetworks() {
           : 100;
       });
       discoveredHosts += result.found;
-      if (!result.partial) state.progress.completedRanges += 1;
+      if (!result.partial) {
+        state.progress.completedRanges += 1;
+        await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString());
+      }
       if (result.partial) partial = true;
     }
 
