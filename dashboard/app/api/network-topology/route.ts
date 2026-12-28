@@ -3,6 +3,7 @@ import { all, initDb } from "../../../lib/db";
 import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server-network";
 import { getEffectiveScanConfig } from "../../../lib/scan-settings";
 import { getLldpNeighbors } from "../../../lib/local-discovery";
+import { stableMacIdentity } from "../../../lib/discovery-utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,8 +85,8 @@ export async function GET() {
 
   const identityGroups = new Map<string, HostRow[]>();
   for (const host of hosts) {
-    const mac = String(host.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
-    const key = mac.length === 12 ? "mac:" + mac : "ip:" + host.ip;
+    const mac = stableMacIdentity(host.mac || "");
+    const key = mac ? "mac:" + mac : "ip:" + host.ip;
     const group = identityGroups.get(key) || [];
     group.push(host);
     identityGroups.set(key, group);
