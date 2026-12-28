@@ -61,7 +61,7 @@ export async function GET() {
     detectDefaultGatewayIps(),
     getEffectiveScanConfig(),
     getLldpNeighbors(),
-    all<any>("SELECT switch_ip,switch_hostname,switch_mac,endpoint_mac,bridge_port,vlan_id,source,observed_at FROM network_switch_fdb WHERE run_id=(SELECT id FROM network_scan_runs WHERE status='success' ORDER BY id DESC LIMIT 1)")
+    all<any>("SELECT switch_ip,switch_hostname,switch_mac,endpoint_mac,bridge_port,vlan_id,source,observed_at FROM network_switch_fdb WHERE run_id=(SELECT MAX(f.run_id) FROM network_switch_fdb f JOIN network_scan_runs r ON r.id=f.run_id WHERE r.status='success')")
   ]);
 
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
@@ -193,11 +193,13 @@ export async function GET() {
       endpointNode.evidence = Array.from(new Set([...endpointNode.evidence, "snmp-fdb-learned-mac"]));
     }
     const vlanId = Number(row.vlan_id || 0);
+    const observedAt = String(row.observed_at || "");
+    const fresh = observedAt ? Date.now() - Date.parse(observedAt) <= Math.max(60 * 60 * 1000, config.intervalSeconds * 4000) : false;
     edges.push({
       id: "snmp-fdb:" + switchIp + ":" + endpointMac + ":" + Number(row.bridge_port || 0) + ":" + vlanId,
-      source: switchNode.id, target: endpointNode.id, relation: "snmp-fdb-port", confidence: 0.92,
+      source: switchNode.id, target: endpointNode.id, relation: "snmp-fdb-port", confidence: fresh ? 0.92 : 0.65,
       evidence: ["bridge-port:" + row.bridge_port, row.source, ...(vlanId > 0 ? ["vlan:" + vlanId] : [])],
-      physical: true, vlanId: vlanId > 0 ? vlanId : null
+      physical: true, vlanId: vlanId > 0 ? vlanId : null, observedAt
     });
   }
   // LLDP supplies a direct-neighbor fact for the Dashboard host; unlike subnet membership this is a real adjacency observation.
