@@ -47,9 +47,9 @@ const OUI_VENDORS: Record<string, string> = {
   "001c26": "Epson", "ac1826": "Epson",
   "000ae4": "TP-Link", "50c7bf": "TP-Link", "ec086b": "TP-Link",
   "00156d": "Ubiquiti", "0418d6": "Ubiquiti", "f09fc2": "Ubiquiti",
-  "000b86": "Aruba Networks", "6c:f3:7f": "Aruba Networks",
-  "001a2b": "Hikvision", "c0:56:e3": "Hikvision",
-  "0026b9": "Axis Communications", "ac:cc:8e": "Axis Communications",
+  "000b86": "Aruba Networks", "6cf37f": "Aruba Networks",
+  "001a2b": "Hikvision", "c056e3": "Hikvision",
+  "0026b9": "Axis Communications", "accc8e": "Axis Communications",
   "001132": "Synology", "0011d8": "QNAP",
   "000c29": "VMware", "005056": "VMware", "00155d": "Microsoft Hyper-V",
   "080027": "VirtualBox", "000569": "VMware"
@@ -57,7 +57,7 @@ const OUI_VENDORS: Record<string, string> = {
 
 export function lookupMacVendor(mac: string): string {
   const normalized = String(mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
-  if (normalized.length !== 12 || /^0+$/.test(normalized) || /^f+$/.test(normalized)) return "";
+  if (normalized.length !== 12 || /^0+$/.test(normalized) || /^f+$/.test(normalized) || (parseInt(normalized.slice(0, 2), 16) & 2) !== 0) return "";
   return OUI_VENDORS[normalized.slice(0, 6)] || "";
 }
 
