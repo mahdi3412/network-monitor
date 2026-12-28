@@ -323,7 +323,7 @@ async function persistRunResult(runId: number, status: "success" | "partial" | "
 }
 
 const UPSERT_HOST =
-  "INSERT INTO network_hosts(agent_id,ip,hostname,username,mac,adapter,subnet,method,identity_diagnostics,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE network_hosts.username END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,subnet=excluded.subnet,method=excluded.method,identity_diagnostics=excluded.identity_diagnostics,device_type=CASE WHEN excluded.device_type<>'unknown' THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=1,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen";
+  "INSERT INTO network_hosts(agent_id,ip,hostname,username,mac,adapter,subnet,method,identity_diagnostics,device_type,services,latency_ms,reachable,scanned_at,first_seen,last_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(agent_id,ip) DO UPDATE SET hostname=CASE WHEN excluded.hostname<>'' THEN excluded.hostname ELSE network_hosts.hostname END,username=CASE WHEN excluded.username<>'' THEN excluded.username ELSE network_hosts.username END,mac=CASE WHEN excluded.mac<>'' THEN excluded.mac ELSE network_hosts.mac END,subnet=excluded.subnet,method=excluded.method,identity_diagnostics=excluded.identity_diagnostics,device_type=CASE WHEN excluded.device_type<>'unknown' THEN excluded.device_type ELSE network_hosts.device_type END,services=CASE WHEN excluded.services<>'[]' THEN excluded.services ELSE network_hosts.services END,latency_ms=excluded.latency_ms,reachable=1,scanned_at=excluded.scanned_at,last_seen=excluded.last_seen,missed_scans=0";
 
 async function loadDirectoryByIp(): Promise<DirectoryByIp> {
   // همگام‌سازی AD برای هر کامپیوتر IP ثبت می‌کند؛ از آن به‌عنوان آخرین منبع نام استفاده می‌شود
@@ -369,7 +369,7 @@ async function scanRange(
       probedCount = results.length;
       alive = results.filter((item) => item.latencyMs !== null);
     }
-    if (!alive.length) { onProgress(probedCount, 0); continue; }
+    if (!alive.length) { onProgress(probedCount, 0); if (expired()) return { found, partial: true }; continue; }
 
     // ping جدول ARP را تازه می‌کند؛ بعد از پروب خوانده می‌شود
     const arp = await getArpTable();
@@ -388,7 +388,7 @@ async function scanRange(
         [SERVER_ID, host.ip]
       );
       const previousSeen = previous[0]?.last_seen ? new Date(previous[0].last_seen).getTime() : 0;
-      const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
+      const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 2 * 1000);
       if (!previous.length) {
         await run(
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -407,8 +407,34 @@ async function scanRange(
       found += 1;
     }
     onProgress(probedCount, hosts.length);
+    if (expired()) return { found, partial: true };
   }
   return { found, partial: false };
+}
+
+async function recordMissedHosts(subnet: string, cfg: ScanConfig, scanStartedAt: string) {
+  // Passive mode only reads the ARP cache; absence there is not evidence that a host is offline.
+  if (cfg.profile === "passive") return;
+  const recentMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 4 * 1000);
+  const cutoff = new Date(new Date(scanStartedAt).getTime() - recentMs).toISOString();
+  const missed = await all<{ ip: string; hostname: string | null; last_seen: string; missed_scans: number }>(
+    "SELECT ip,hostname,last_seen,COALESCE(missed_scans,0) AS missed_scans FROM network_hosts WHERE agent_id=? AND subnet=? AND last_seen<? AND last_seen>=? AND COALESCE(missed_scans,0)<2",
+    [SERVER_ID, subnet, scanStartedAt, cutoff]
+  );
+  const now = new Date().toISOString();
+  for (const host of missed) {
+    const nextMisses = Number(host.missed_scans || 0) + 1;
+    await run(
+      "UPDATE network_hosts SET missed_scans=? WHERE agent_id=? AND ip=? AND last_seen=?",
+      [nextMisses, SERVER_ID, host.ip, host.last_seen]
+    );
+    if (nextMisses >= 2) {
+      await run(
+        "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
+        ["device_unreachable", "warning", "دستگاه در دو اسکن متوالی پاسخ نداده است", [host.hostname || host.ip, "Subnet: " + subnet].join(" · "), SERVER_ID, host.ip, now]
+      );
+    }
+  }
 }
 
 export async function scanServerNetworks() {
@@ -465,7 +491,10 @@ export async function scanServerNetworks() {
           : 100;
       });
       discoveredHosts += result.found;
-      if (!result.partial) state.progress.completedRanges += 1;
+      if (!result.partial) {
+        state.progress.completedRanges += 1;
+        await recordMissedHosts(range.subnet, cfg, state.startedAt || new Date().toISOString());
+      }
       if (result.partial) partial = true;
     }
 

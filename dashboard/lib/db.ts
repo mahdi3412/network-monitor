@@ -302,6 +302,9 @@ export function initDb(): Promise<void> {
   if (!networkHosts.some((column) => column.name === "last_seen")) {
     additions.push("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT");
   }
+  if (!networkHosts.some((column) => column.name === "missed_scans")) {
+    additions.push("ALTER TABLE network_hosts ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0");
+  }
 
   // Run migrations sequentially inside the initialization queue; never enqueue public all()/run() here.
   for (const sql of additions) await rawRun(sql);

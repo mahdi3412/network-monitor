@@ -4,6 +4,8 @@ import { all, initDb, run, runWithId } from "../lib/db";
 
 test("network event storage persists discovery events and acknowledgement timestamps", async () => {
   await initDb();
+  const hostColumns = await all<{ name: string }>("PRAGMA table_info(network_hosts)");
+  assert.ok(hostColumns.some((column) => column.name === "missed_scans"), "offline detection migration must be present");
   const createdAt = new Date().toISOString();
   const id = await runWithId(
     "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
