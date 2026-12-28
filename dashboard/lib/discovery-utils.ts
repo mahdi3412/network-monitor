@@ -55,9 +55,17 @@ const OUI_VENDORS: Record<string, string> = {
   "080027": "VirtualBox", "000569": "VMware"
 };
 
+export function stableMacIdentity(mac: string): string {
+  const normalized = String(mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+  if (normalized.length !== 12 || /^0+$/.test(normalized) || /^f+$/.test(normalized)) return "";
+  const first = parseInt(normalized.slice(0, 2), 16);
+  if ((first & 3) !== 0) return "";
+  return normalized;
+}
+
 export function lookupMacVendor(mac: string): string {
   const normalized = String(mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
-  if (normalized.length !== 12 || /^0+$/.test(normalized) || /^f+$/.test(normalized) || (parseInt(normalized.slice(0, 2), 16) & 2) !== 0) return "";
+  if (stableMacIdentity(mac) !== normalized) return "";
   return OUI_VENDORS[normalized.slice(0, 6)] || "";
 }
 
@@ -105,8 +113,8 @@ export function classifyDevice(evidence: DeviceEvidence): DeviceClassification {
 export function mergeHostIdentity<T extends { ip: string; mac?: string | null; agent_id?: string | null; last_seen?: string | null }>(hosts: T[]): T[] {
   const byIdentity = new Map<string, T>();
   for (const host of hosts) {
-    const mac = String(host.mac || "").toLowerCase().replace(/[^0-9a-f]/g, "");
-    const key = mac && mac.length === 12 ? "mac:" + mac : host.agent_id ? "agent:" + host.agent_id : "ip:" + host.ip;
+    const mac = stableMacIdentity(host.mac || "");
+    const key = mac ? "mac:" + mac : host.agent_id ? "agent:" + host.agent_id : "ip:" + host.ip;
     const current = byIdentity.get(key);
     if (!current || Date.parse(host.last_seen || "") >= Date.parse(current.last_seen || "")) byIdentity.set(key, host);
   }
