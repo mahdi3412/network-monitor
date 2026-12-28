@@ -111,6 +111,9 @@ test("service banner parser extracts versions from FTP, SMTP, MySQL and Redis gr
   const tls = parseServiceBanner("HTTPS", 443, "TLSv1.3 subjectCN=portal.example.local issuerCN=Example CA");
   assert.equal(tls.product, "TLS");
   assert.equal(tls.version, "1.3");
+  const sip = parseServiceBanner("SIP", 5060, "SIP/2.0 200 OK\\r\\nServer: Asterisk/20.5.1\\r\\nContent-Length: 0");
+  assert.equal(sip.product, "Asterisk");
+  assert.equal(sip.version, "20.5.1");
   const imap = parseServiceBanner("IMAP", 143, "* OK Dovecot ready");
   assert.equal(imap.product, "Dovecot");
 });
