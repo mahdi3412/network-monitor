@@ -13,6 +13,7 @@ const navigation = [
     { label: "نقشه شبکه", href: "/topology", icon: "⌘", enabled: true },
     { label: "اسکن شبکه", href: "/scan", icon: "⌁", enabled: true },
     { label: "هشدارها و رخدادها", href: "/events", icon: "◉", enabled: true },
+    { label: "قوانین هشدار", href: "/alert-rules", icon: "⚑", enabled: true },
     { label: "پایش زنده", href: "/monitoring", icon: "◌", enabled: true }
   ]},
   { section: "دارایی‌ها", items: [
