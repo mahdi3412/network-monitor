@@ -53,12 +53,12 @@ export async function PATCH(request: Request) {
     const previous=result[0];
     const scopeValue=body?.scope===undefined?null:normalizeAlertScope(body.scope);
     if(body?.scope!==undefined&&!scopeValue)return NextResponse.json({error:"محدوده قانون نامعتبر است."},{status:400});
-    const changed=String(previous.name)!==value.name || String(previous.metric)!==value.metric ||
+    const scope = scopeValue?JSON.stringify(scopeValue):String(previous.scope_json||"{}");
+    const changed=String(previous.scope_json||"{}")!==scope || String(previous.name)!==value.name || String(previous.metric)!==value.metric ||
       String(previous.operator)!==value.operator || Number(previous.threshold)!==value.threshold ||
       Number(previous.duration_seconds)!==value.duration || String(previous.severity)!==value.severity ||
       Number(previous.enabled)!==value.enabled;
     if(changed) await resetAlertRuleStates(id,"rule_changed");
-    const scope = scopeValue?JSON.stringify(scopeValue):String(previous.scope_json||"{}");
     await run("UPDATE alert_rules SET name=?,metric=?,operator=?,threshold=?,duration_seconds=?,severity=?,enabled=?,scope_json=?,updated_at=? WHERE id=?",
       [value.name,value.metric,value.operator,value.threshold,value.duration,value.severity,value.enabled,scope,new Date().toISOString(),id]);
     return NextResponse.json({ok:true,statesReset:changed});
