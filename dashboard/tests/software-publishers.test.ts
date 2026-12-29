@@ -2,7 +2,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { classifyPublisher, normalizePublisherKey, normalizePublisherName, softwareSortSql } from "../lib/software-publishers";
-import { all, initDb, run } from "../lib/db";
+import { all, initDb, run, runWithId } from "../lib/db";
 
 test("publisher trust distinguishes missing, verified and unverified names",()=>{
  const keys=new Set([normalizePublisherKey("Contoso Corporation")]);
