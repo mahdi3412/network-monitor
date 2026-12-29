@@ -2,7 +2,7 @@
 
 import {useCallback,useEffect,useState} from "react";
 type Rule={id:number;rule_key:string;name:string;metric:string;operator:string;threshold:number;duration_seconds:number;severity:string;enabled:number;};
-const metrics=[["cpu_percent","مصرف CPU (%)"],["memory_percent","مصرف RAM (%)"],["disk_free_percent","فضای آزاد دیسک (%)"],["agent_offline_seconds","مدت آفلاین بودن (ثانیه)"]];
+const metrics=[["cpu_percent","مصرف CPU (%)"],["memory_percent","مصرف RAM (%)"],["disk_free_percent","فضای آزاد دیسک (%)"],["agent_offline_seconds","مدت آفلاین بودن (ثانیه)"],["inventory_stale_hours","قدمت Inventory (ساعت)"]];
 export default function AlertRulesPage(){
  const [rules,setRules]=useState<Rule[]>([]);const [name,setName]=useState("");const [metric,setMetric]=useState("cpu_percent");const [operator,setOperator]=useState(">");const [threshold,setThreshold]=useState("90");const [duration,setDuration]=useState("300");const [severity,setSeverity]=useState("warning");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
  const load=useCallback(async()=>{try{const r=await fetch("/api/alert-rules",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"دریافت قوانین ناموفق بود");setRules(d.rules||[]);}catch(e){setError(e instanceof Error?e.message:"خطا");}},[]);
@@ -16,7 +16,7 @@ export default function AlertRulesPage(){
    <input required value={name} onChange={e=>setName(e.target.value)} placeholder="نام قانون"/>
    <select value={metric} onChange={e=>setMetric(e.target.value)}>{metrics.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
    <select value={operator} onChange={e=>setOperator(e.target.value)}><option value=">">بیشتر از</option><option value=">=">حداقل</option><option value="<">کمتر از</option><option value="<=">حداکثر</option><option value="=">برابر</option></select>
-   <input required type="number" min="0" max={metric==="agent_offline_seconds"?"604800":"100"} step={metric==="agent_offline_seconds"?"1":"0.1"} value={threshold} onChange={e=>setThreshold(e.target.value)} aria-label="آستانه"/>
+   <input required type="number" min="0" max={metric==="agent_offline_seconds"?"604800":metric==="inventory_stale_hours"?"8760":"100"} step={metric==="agent_offline_seconds"||metric==="inventory_stale_hours"?"1":"0.1"} value={threshold} onChange={e=>setThreshold(e.target.value)} aria-label="آستانه"/>
    <input required type="number" min="0" max="86400" value={duration} onChange={e=>setDuration(e.target.value)} placeholder="مدت تداوم (ثانیه)"/>
    <select value={severity} onChange={e=>setSeverity(e.target.value)}><option value="info">اطلاعات</option><option value="warning">هشدار</option><option value="critical">بحرانی</option></select>
    <button className="refresh" disabled={loading}>{loading?"در حال ذخیره…":"افزودن قانون"}</button>
