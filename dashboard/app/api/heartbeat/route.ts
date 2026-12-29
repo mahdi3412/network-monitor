@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { all, initDb, run } from "../../../lib/db";
+import { evaluateAgentMetrics } from "../../../lib/alert-engine";
 import {
   heartbeatHistoryMinutes,
   heartbeatIntervalSeconds,
@@ -184,6 +185,8 @@ export async function POST(req: Request) {
           metric("latencyMs", 0, 600000), metric("packetLossPercent", 0, 100)]
       );
     }
+
+    if (telemetry) await evaluateAgentMetrics(agentId, textOrNull(body.ip, 64), telemetry);
 
     // Keep high-frequency telemetry bounded; retain the most recent seven days.
     if (telemetry && Date.now() - lastTelemetryPruneAt >= 60 * 60 * 1000) {
