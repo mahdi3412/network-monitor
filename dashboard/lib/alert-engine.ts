@@ -135,13 +135,9 @@ export function matchesRule(value:number,operator:string,threshold:number) {
   }
 }
 
-const activeMetricEvaluations = new Set<string>();
+const metricEvaluationQueues = new Map<string,Promise<void>>();
 
-export async function evaluateAgentMetrics(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
-  const evaluationKey=String(agentId);
-  if(activeMetricEvaluations.has(evaluationKey)) return;
-  activeMetricEvaluations.add(evaluationKey);
-  try {
+async function evaluateAgentMetricsCore(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
   const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
   const nowIso=now.toISOString(), nowMs=now.getTime();
   for(const rule of rules) {
@@ -187,8 +183,20 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     }
     await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,agentId]);
   }
+}
+
+export async function evaluateAgentMetrics(agentId:string,ip:string|null,snapshot:MetricSnapshot,now=new Date()) {
+  const key=String(agentId);
+  const previous=metricEvaluationQueues.get(key)||Promise.resolve();
+  let release!:()=>void;
+  const current=new Promise<void>(resolve=>{release=resolve;});
+  metricEvaluationQueues.set(key,current);
+  await previous.catch(()=>undefined);
+  try {
+    await evaluateAgentMetricsCore(agentId,ip,snapshot,now);
   } finally {
-    activeMetricEvaluations.delete(evaluationKey);
+    release();
+    if(metricEvaluationQueues.get(key)===current)metricEvaluationQueues.delete(key);
   }
 }
 
