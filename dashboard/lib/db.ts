@@ -363,6 +363,28 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL,
     UNIQUE(name_key,publisher_key)
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS hardware_change_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    component_type TEXT NOT NULL,
+    component_key TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    old_value_json TEXT,
+    new_value_json TEXT,
+    detected_at TEXT NOT NULL
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS software_change_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    software_identity TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    software_name TEXT NOT NULL,
+    old_version TEXT,
+    new_version TEXT,
+    old_value_json TEXT,
+    new_value_json TEXT,
+    detected_at TEXT NOT NULL
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS endpoint_inventory_syncs (
     agent_id TEXT NOT NULL,
     inventory_type TEXT NOT NULL,
@@ -375,6 +397,9 @@ export function initDb(): Promise<void> {
   if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
   if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_outdated ON software_inventory(is_outdated,lower(name))");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_history_agent_time ON hardware_change_history(agent_id,detected_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_agent_time ON software_change_history(agent_id,detected_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_name ON software_change_history(lower(software_name),detected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_catalog_key ON software_version_catalog(name_key,publisher_key)");
 
   const eventColumns = await rawAll<any>("PRAGMA table_info(network_events)");
