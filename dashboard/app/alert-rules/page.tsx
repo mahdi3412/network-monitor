@@ -2,7 +2,7 @@
 
 import {useCallback,useEffect,useState} from "react";
 type Rule={id:number;rule_key:string;name:string;metric:string;operator:string;threshold:number;duration_seconds:number;severity:string;enabled:number;scope_json?:string;};
-const metrics=[["cpu_percent","مصرف CPU (%)"],["memory_percent","مصرف RAM (%)"],["disk_free_percent","فضای آزاد دیسک (%)"],["agent_offline_seconds","مدت آفلاین بودن (ثانیه)"],["inventory_stale_hours","قدمت Inventory (ساعت)"]];
+const metrics=[["cpu_percent","مصرف CPU (%)"],["memory_percent","مصرف RAM (%)"],["disk_free_percent","فضای آزاد دیسک (%)"],["agent_offline_seconds","مدت آفلاین بودن (ثانیه)"],["inventory_stale_hours","قدمت Inventory (ساعت)"],["agent_version_outdated","نسخه قدیمی Agent (۱ = قدیمی)"]];
 function scopeLabel(value?:string){
  try{const scope=JSON.parse(value||"{}");const parts=[];if(Array.isArray(scope.agentIds)&&scope.agentIds.length)parts.push("Agent: "+scope.agentIds.length);if(Array.isArray(scope.subnets)&&scope.subnets.length)parts.push("Subnet: "+scope.subnets.join(", "));return parts.join(" · ")||"همه Endpointها";}catch{return "محدوده نامعتبر";}
 }
@@ -15,11 +15,11 @@ export default function AlertRulesPage(){
  async function save(e:React.FormEvent){e.preventDefault();setLoading(true);setError("");try{const payload={id:editingId,name,metric,operator,threshold:Number(threshold),durationSeconds:Number(duration),severity,enabled,scope:{agentIds:scopeAgentIds.split(/[\\s,;]+/).filter(Boolean),subnets:scopeSubnets.split(/[\\s,;]+/).filter(Boolean)}};const r=await fetch("/api/alert-rules",{method:editingId?"PATCH":"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw new Error(d.error||"ذخیره قانون ناموفق بود");reset();await load();}catch(e){setError(e instanceof Error?e.message:"خطا");}finally{setLoading(false);}}
  async function disable(id:number){try{const r=await fetch("/api/alert-rules?id="+id,{method:"DELETE"});if(!r.ok)throw new Error();await load();}catch{setError("غیرفعال‌سازی قانون ناموفق بود.");}}
  return <main className="page-shell">
-  <div className="page-heading"><div><div className="eyebrow">ALERT MANAGEMENT</div><h1>قوانین هشدار</h1><p className="muted">تعریف آستانه، مدت تداوم و محدوده اجرا بر اساس Agent ID یا Subnet IPv4. اگر محدوده خالی باشد قانون روی همه Endpointها اعمال می‌شود.</p></div></div>
+  <div className="page-heading"><div><div className="eyebrow">ALERT MANAGEMENT</div><h1>قوانین هشدار</h1><p className="muted">تعریف آستانه، مدت تداوم و محدوده اجرا بر اساس Agent ID یا Subnet IPv4. برای هشدار نسخه قدیمی، حداقل نسخه از MIN_SUPPORTED_AGENT_VERSION خوانده می‌شود (پیش‌فرض 2.2.3).</p></div></div>
   {error&&<p className="range-message">{error}</p>}
   <section className="card"><h2>{editingId?"ویرایش قانون":"ایجاد قانون جدید"}</h2><form onSubmit={save} className="inventory-filters">
    <input required value={name} onChange={e=>setName(e.target.value)} placeholder="نام قانون"/>
-   <select value={metric} onChange={e=>setMetric(e.target.value)}>{metrics.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
+   <select value={metric} onChange={e=>{setMetric(e.target.value);if(e.target.value==="agent_version_outdated")setThreshold("1");else if(metric==="agent_version_outdated")setThreshold("90");}}>{metrics.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
    <select value={operator} onChange={e=>setOperator(e.target.value)}><option value=">">بیشتر از</option><option value=">=">حداقل</option><option value="<">کمتر از</option><option value="<=">حداکثر</option><option value="=">برابر</option></select>
    <input required type="number" min="0" max={metric==="agent_offline_seconds"?"604800":metric==="inventory_stale_hours"?"8760":"100"} step={metric==="agent_offline_seconds"||metric==="inventory_stale_hours"?"1":"0.1"} value={threshold} onChange={e=>setThreshold(e.target.value)} aria-label="آستانه"/>
    <input required type="number" min="0" max="86400" value={duration} onChange={e=>setDuration(e.target.value)} placeholder="مدت تداوم (ثانیه)"/>
