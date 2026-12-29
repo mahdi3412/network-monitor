@@ -16,7 +16,7 @@ const navigation = [
   ]},
   { section: "دارایی‌ها", items: [
     { label: "سیستم‌ها و کلاینت‌ها", href: "/clients", icon: "▣", enabled: true },
-    { label: "موجودی نرم‌افزار", href: "/clients", icon: "▤", enabled: true },
+    { label: "موجودی نرم‌افزار", href: "/software", icon: "▤", enabled: true },
     { label: "موجودی سخت‌افزار", href: "/clients", icon: "▥", enabled: true },
     { label: "تجهیزات جانبی", href: "/clients", icon: "⌨", enabled: true },
     { label: "دستگاه‌های بدون Agent", href: "/inventory/unmanaged", icon: "⌁", enabled: true },
