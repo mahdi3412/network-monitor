@@ -1,6 +1,6 @@
 export type PublisherTrust = "unknown"|"verified"|"unverified";
 export function normalizePublisherKey(value:unknown):string {
- return String(value??"").replace(/[\\x00-\\x1f\\x7f]/g," ").trim().replace(/\\s+/g," ").toLocaleLowerCase("en-US");
+ return String(value??"").replace(/[\x00-\x1f\x7f]/g," ").trim().replace(/\s+/g," ").toLocaleLowerCase("en-US");
 }
 export function classifyPublisher(value:unknown,verifiedKeys:ReadonlySet<string>):PublisherTrust {
  const key=normalizePublisherKey(value);
@@ -8,7 +8,7 @@ export function classifyPublisher(value:unknown,verifiedKeys:ReadonlySet<string>
  return verifiedKeys.has(key)?"verified":"unverified";
 }
 export function normalizePublisherName(value:unknown):string|null {
- const name=String(value??"").replace(/[\\x00-\\x1f\\x7f]/g," ").trim().replace(/\\s+/g," ");
+ const name=String(value??"").replace(/[\x00-\x1f\x7f]/g," ").trim().replace(/\s+/g," ");
  return name&&name.length<=120?name:null;
 }
 export function softwareSortSql(sort:string,direction:string):string {
