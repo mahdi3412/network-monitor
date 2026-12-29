@@ -22,6 +22,48 @@ export async function resetAlertRuleStates(ruleId:number, action="rule_changed",
   return states.length;
 }
 
+export type AlertScope = { agentIds:string[]; subnets:string[] };
+function ipv4Number(value:string):number|null {
+  const parts=String(value||"").split(".");
+  if(parts.length!==4)return null;
+  let result=0;
+  for(const part of parts){if(!/^\\d{1,3}$/.test(part))return null;const n=Number(part);if(n<0||n>255)return null;result=((result<<8)|n)>>>0;}
+  return result>>>0;
+}
+export function normalizeAlertScope(value:unknown):AlertScope|null {
+  if(value==null)return {agentIds:[],subnets:[]};
+  if(typeof value!=="object"||Array.isArray(value))return null;
+  const raw=value as Record<string,unknown>;
+  const agentIds=Array.isArray(raw.agentIds)?raw.agentIds.map(v=>String(v).trim()).filter(Boolean):[];
+  const subnets=Array.isArray(raw.subnets)?raw.subnets.map(v=>String(v).trim()).filter(Boolean):[];
+  if(agentIds.length>100||subnets.length>100||agentIds.some(v=>v.length>128||/[\\u0000-\\u001f]/.test(v)))return null;
+  for(const subnet of subnets){
+    const [address,prefixText,...extra]=subnet.split("/");
+    const prefix=prefixText===undefined?32:Number(prefixText);
+    if(extra.length||!Number.isInteger(prefix)||prefix<0||prefix>32||ipv4Number(address)===null)return null;
+  }
+  return {agentIds:[...new Set(agentIds)],subnets:[...new Set(subnets)]};
+}
+export function matchesAlertScope(scopeValue:unknown,agentId:string,ip:string|null):boolean {
+  const scope=typeof scopeValue==="string"?(()=>{try{return normalizeAlertScope(JSON.parse(scopeValue));}catch{return null;}})():normalizeAlertScope(scopeValue);
+  if(!scope)return false;
+  if(scope.agentIds.length&&!scope.agentIds.includes(String(agentId)))return false;
+  if(scope.subnets.length){
+    const target=ip?ipv4Number(ip):null;
+    if(target===null)return false;
+    const matched=scope.subnets.some(cidr=>{
+      const [address,prefixText]=cidr.split("/");
+      const prefix=prefixText===undefined?32:Number(prefixText);
+      const network=ipv4Number(address);
+      if(network===null)return false;
+      const mask=prefix===0?0:(0xffffffff<<(32-prefix))>>>0;
+      return ((target&mask)>>>0)===((network&mask)>>>0);
+    });
+    if(!matched)return false;
+  }
+  return true;
+}
+
 type MetricSnapshot = {
   cpuPercent?: number | null;
   memoryTotalBytes?: number | null;
@@ -29,7 +71,7 @@ type MetricSnapshot = {
   diskTotalBytes?: number | null;
   diskFreeBytes?: number | null;
 };
-type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; severity:string };
+type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; severity:string; scope_json?:string };
 
 export function metricValue(rule: Pick<Rule,"metric">, snapshot: MetricSnapshot): number | null {
   if (rule.metric === "cpu_percent") return finite(snapshot.cpuPercent);
@@ -59,9 +101,10 @@ export function matchesRule(value:number,operator:string,threshold:number) {
 }
 
 export async function evaluateAgentMetrics(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
-  const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1");
+  const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
   const nowIso=now.toISOString(), nowMs=now.getTime();
   for(const rule of rules) {
+    if(!matchesAlertScope(rule.scope_json,agentId,ip))continue;
     const value=metricValue(rule,snapshot);
     if(value==null) continue; // Missing/unsupported metrics never trigger or auto-resolve.
     const matches=matchesRule(value,rule.operator,Number(rule.threshold));
@@ -107,7 +150,7 @@ export async function evaluateScheduledRules(now = new Date()) {
   offlineEvaluationRunning = true;
   try {
     await initDb();
-    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours')");
+    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours')");
     if (!rules.length) return;
     const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at FROM clients");
     const inventoryRows = await all<any>("SELECT agent_id,MAX(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
@@ -115,6 +158,7 @@ export async function evaluateScheduledRules(now = new Date()) {
     const nowIso=now.toISOString(), nowMs=now.getTime();
     for (const rule of rules) {
       for (const client of clients) {
+        if(!matchesAlertScope(rule.scope_json,String(client.agent_id),client.ip==null?null:String(client.ip)))continue;
         const lastSeenMs = new Date(client.last_seen).getTime();
         const inventoryTime = inventoryTimes.get(String(client.agent_id)) || String(client.created_at || "");
         const inventoryMs = new Date(inventoryTime).getTime();
