@@ -1,4 +1,5 @@
 import { all, initDb, run, runWithId } from "./db";
+import { isOutdatedVersion } from "./software-version";
 
 async function auditSystemTransition(eventId:number,newStatus:string,action:string,nowIso:string) {
   const rows=await all<any>("SELECT status FROM network_events WHERE id=? LIMIT 1",[eventId]);
@@ -154,9 +155,9 @@ export async function evaluateScheduledRules(now = new Date()) {
   offlineEvaluationRunning = true;
   try {
     await initDb();
-    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours')");
+    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours','agent_version_outdated')");
     if (!rules.length) return;
-    const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at FROM clients");
+    const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at,agent_version FROM clients");
     const inventoryRows = await all<any>("SELECT agent_id,MAX(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
     const inventoryTimes = new Map<string,string>(inventoryRows.map((row:any)=>[String(row.agent_id),String(row.collected_at)]));
     const nowIso=now.toISOString(), nowMs=now.getTime();
@@ -166,9 +167,13 @@ export async function evaluateScheduledRules(now = new Date()) {
         const lastSeenMs = new Date(client.last_seen).getTime();
         const inventoryTime = inventoryTimes.get(String(client.agent_id)) || String(client.created_at || "");
         const inventoryMs = new Date(inventoryTime).getTime();
+        const minimumAgentVersion=String(process.env.MIN_SUPPORTED_AGENT_VERSION||"2.2.3");
+        const versionOutdated=rule.metric==="agent_version_outdated"?isOutdatedVersion(client.agent_version,minimumAgentVersion):null;
         const value = rule.metric === "agent_offline_seconds"
           ? (Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null)
-          : (Number.isFinite(inventoryMs) ? Math.max(0,(nowMs-inventoryMs)/3600000) : null);
+          : rule.metric === "inventory_stale_hours"
+            ? (Number.isFinite(inventoryMs) ? Math.max(0,(nowMs-inventoryMs)/3600000) : null)
+            : versionOutdated===null?null:versionOutdated?1:0;
         if (value == null) continue;
         const matches=matchesRule(value,rule.operator,Number(rule.threshold));
         const states=await all<any>("SELECT triggered_since,event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=? LIMIT 1",[rule.id,client.agent_id]);
