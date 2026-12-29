@@ -63,6 +63,7 @@ let osInfo = { version: "" };
 let hardware = null;
 let hardwareNextAt = 0;
 let hardwareLoading = false;
+let previousNetworkSample = null;
 const HARDWARE_REFRESH_MS = 6 * 60 * 60 * 1000;
 const HARDWARE_RETRY_MS = 30 * 60 * 1000;
 let runtime = {
@@ -294,6 +295,58 @@ function publish() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("agent-state", getState());
 }
 
+async function collectTelemetry() {
+  const memoryTotalBytes = os.totalmem();
+  const memoryUsedBytes = Math.max(0, memoryTotalBytes - os.freemem());
+  let cpuPercent = null;
+  let diskTotalBytes = null;
+  let diskFreeBytes = null;
+  let netRxBytesSec = null;
+  let netTxBytesSec = null;
+
+  if (process.platform === "win32") {
+    const script = [
+      "$ErrorActionPreference='Stop'",
+      "$cpu=$null; try {$cpu=(Get-Counter '\\Processor(_Total)\\% Processor Time' -SampleInterval 1 -MaxSamples 1).CounterSamples[0].CookedValue} catch {}",
+      "$disk=Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='$env:SystemDrive'\"",
+      "$net=Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object -Property ReceivedBytes,SentBytes -Sum",
+      "$rx=(Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object -Property ReceivedBytes -Sum).Sum",
+      "$tx=(Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object -Property SentBytes -Sum).Sum",
+      "[pscustomobject]@{cpuPercent=$cpu;diskTotalBytes=$disk.Size;diskFreeBytes=$disk.FreeSpace;rxBytes=$rx;txBytes=$tx} | ConvertTo-Json -Compress"
+    ].join("\n");
+    try {
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
+      const output = await run("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], 8000);
+      const value = JSON.parse(output.trim());
+      const finite = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
+      cpuPercent = finite(value.cpuPercent);
+      diskTotalBytes = finite(value.diskTotalBytes);
+      diskFreeBytes = finite(value.diskFreeBytes);
+      const rx = finite(value.rxBytes);
+      const tx = finite(value.txBytes);
+      const now = Date.now();
+      if (rx !== null && tx !== null && previousNetworkSample && now > previousNetworkSample.at) {
+        const seconds = (now - previousNetworkSample.at) / 1000;
+        netRxBytesSec = Math.max(0, (rx - previousNetworkSample.rx) / seconds);
+        netTxBytesSec = Math.max(0, (tx - previousNetworkSample.tx) / seconds);
+      }
+      if (rx !== null && tx !== null) previousNetworkSample = { rx, tx, at: now };
+    } catch {}
+  }
+
+  return {
+    cpuPercent: cpuPercent === null ? null : Math.max(0, Math.min(100, cpuPercent)),
+    memoryTotalBytes,
+    memoryUsedBytes,
+    diskTotalBytes,
+    diskFreeBytes,
+    netRxBytesSec,
+    netTxBytesSec,
+    latencyMs: runtime.lastLatencyMs,
+    packetLossPercent: null
+  };
+}
+
 /* ---------- Heartbeat ---------- */
 
 async function heartbeat() {
@@ -312,7 +365,7 @@ async function heartbeat() {
         ...(getKey() ? { "x-agent-key": getKey() } : {}),
         ...(c.enrollmentToken ? { "x-agent-enrollment-token": String(c.enrollmentToken) } : {})
       },
-      body: JSON.stringify({ ...collect(), latencyMs: runtime.lastLatencyMs }),
+      body: JSON.stringify({ ...collect(), latencyMs: runtime.lastLatencyMs, telemetry: await collectTelemetry() }),
       signal: AbortSignal.timeout(15000)
     });
     runtime.lastLatencyMs = Date.now() - started;
