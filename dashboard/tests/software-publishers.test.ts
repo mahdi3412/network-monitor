@@ -80,3 +80,31 @@ test("software inventory date filters have matching expression indexes",async()=
  assert.ok(installPlan.some(row=>String(row.detail).includes("idx_software_install_date_normalized")));
  assert.ok(collectedPlan.some(row=>String(row.detail).includes("idx_software_collected_date")));
 });
+
+
+test("software FTS trigram index tracks inventory inserts, updates and deletes",async()=>{
+ await initDb();
+ const tables=await all<any>("SELECT name FROM sqlite_master WHERE type='table' AND name='software_inventory_fts'");
+ assert.equal(tables.length,1,"SQLite build must provide FTS5 trigram support");
+ const agentId="__fts_test_agent__";
+ const now=new Date().toISOString();
+ let id=0;
+ try{
+  await run("INSERT OR REPLACE INTO clients(agent_id,hostname,created_at,last_seen) VALUES(?,?,?,?)",[agentId,"FTS-TEST",now,now]);
+  id=await runWithId("INSERT INTO software_inventory(agent_id,software_key,name,version,publisher,collected_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+   [agentId,"fts-test-key","Contoso Endpoint Toolkit","1.0","Contoso Corporation",now,now]);
+  let hits=await all<any>("SELECT rowid FROM software_inventory_fts WHERE software_inventory_fts MATCH ?",['"point Tool"']);
+  assert.ok(hits.some(row=>Number(row.rowid)===id));
+  await run("UPDATE software_inventory SET name=? WHERE id=?",["Contoso Desktop Agent",id]);
+  hits=await all<any>("SELECT rowid FROM software_inventory_fts WHERE software_inventory_fts MATCH ?",['"point Tool"']);
+  assert.ok(!hits.some(row=>Number(row.rowid)===id));
+  hits=await all<any>("SELECT rowid FROM software_inventory_fts WHERE software_inventory_fts MATCH ?",['"Desktop Age"']);
+  assert.ok(hits.some(row=>Number(row.rowid)===id));
+  await run("DELETE FROM software_inventory WHERE id=?",[id]);
+  hits=await all<any>("SELECT rowid FROM software_inventory_fts WHERE software_inventory_fts MATCH ?",['"Desktop Age"']);
+  assert.ok(!hits.some(row=>Number(row.rowid)===id));
+ }finally{
+  if(id)await run("DELETE FROM software_inventory WHERE id=?",[id]);
+  await run("DELETE FROM clients WHERE agent_id=?",[agentId]);
+ }
+});
