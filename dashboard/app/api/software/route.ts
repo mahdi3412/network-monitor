@@ -18,6 +18,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const q = (params.get("q") || "").trim().slice(0, 100);
     const publisher = (params.get("publisher") || "").trim().slice(0, 120);
+    const agentId = (params.get("agentId") || "").trim().slice(0,128);
     const architecture = (params.get("architecture") || "").trim().slice(0, 40);
     const os = (params.get("os") || "").trim().slice(0, 80);
     const subnet = (params.get("subnet") || "").trim().slice(0, 64);
@@ -45,6 +46,7 @@ export async function GET(request: Request) {
       const term = "%" + q.replace(/[\\%_]/g, (m) => "\\" + m) + "%";
       args.push(term, term, term, term, term);
     }
+    if (agentId) { where.push("s.agent_id=?"); args.push(agentId); }
     if (publisher === "__unknown__") where.push("COALESCE(trim(s.publisher),'')=''");
     else if (publisher) { where.push("s.publisher=?"); args.push(publisher); }
     if (architecture) { where.push("s.architecture=?"); args.push(architecture); }
