@@ -112,10 +112,10 @@ export default function MonitoringPage() {
       <div className="card"><span className="muted">دریافت شبکه</span><div className="stat">{rate(latest?.net_rx_bytes_sec ?? null)}</div></div>
       <div className="card"><span className="muted">ارسال شبکه</span><div className="stat">{rate(latest?.net_tx_bytes_sec ?? null)}</div></div>
     </section>
-    {latest?.service_status_json && <section className="card"><h3>وضعیت سرویس‌های منتخب Windows</h3><div className="table-wrap"><table className="table"><thead><tr><th>سرویس</th><th>نام فنی</th><th>وضعیت</th><th>نوع شروع</th></tr></thead><tbody>
+    {latest && <section className="card"><h3>وضعیت سرویس‌های منتخب Windows</h3><div className="table-wrap"><table className="table"><thead><tr><th>سرویس</th><th>نام فنی</th><th>وضعیت</th><th>نوع شروع</th></tr></thead><tbody>
       {serviceRows(latest.service_status_json).map((service:any)=><tr key={service.name}><td>{service.displayName||service.name}</td><td dir="ltr">{service.name}</td><td><span className={"event-badge "+(service.state==="Running"?"info":"warning")}>{service.state==="Running"?"در حال اجرا":service.state==="Stopped"?"متوقف":service.state==="Paused"?"مکث":"نامشخص"}</span></td><td>{service.startMode==="Auto"?"خودکار":service.startMode==="Manual"?"دستی":service.startMode==="Disabled"?"غیرفعال":service.startMode}</td></tr>)}
       {!serviceRows(latest.service_status_json).length&&<tr><td colSpan={4} className="muted">Agent هنوز اطلاعات سرویس‌ها را گزارش نکرده است.</td></tr>}
-    </tbody></table></div><p className="muted">سرویس‌های Automatic متوقف یا Pause شده به‌صورت خودکار رخداد هشدار ایجاد می‌کنند.</p></section>}
+    </tbody></table></div><p className="muted">{latest.service_status_json ? "سرویس‌های Automatic متوقف یا Pause شده به‌صورت خودکار رخداد هشدار ایجاد می‌کنند." : "برای دریافت این اطلاعات، Agent نسخه 2.2.4 یا جدیدتر لازم است."}</p></section>}
     {samples.length ? <>
       <LineChart samples={samples} metric={s => s.cpu_percent} title="مصرف CPU (%)" color="#4d8df7" />
       <LineChart samples={samples} metric={s => percent(s.memory_used_bytes,s.memory_total_bytes)} title="مصرف RAM (%)" color="#13a88a" />
