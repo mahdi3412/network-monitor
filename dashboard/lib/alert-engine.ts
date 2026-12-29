@@ -79,19 +79,25 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
 }
 
 let offlineEvaluationRunning = false;
-export async function evaluateOfflineAgents(now = new Date()) {
+export async function evaluateScheduledRules(now = new Date()) {
   if (offlineEvaluationRunning) return;
   offlineEvaluationRunning = true;
   try {
     await initDb();
     const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1 AND metric='agent_offline_seconds'");
     if (!rules.length) return;
-    const clients = await all<any>("SELECT agent_id,ip,last_seen FROM clients");
+    const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at FROM clients");
+    const inventoryRows = await all<any>("SELECT agent_id,MIN(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
+    const inventoryTimes = new Map<string,string>(inventoryRows.map((row:any)=>[String(row.agent_id),String(row.collected_at)]));
     const nowIso=now.toISOString(), nowMs=now.getTime();
     for (const rule of rules) {
       for (const client of clients) {
         const lastSeenMs = new Date(client.last_seen).getTime();
-        const value = Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null;
+        const inventoryTime = inventoryTimes.get(String(client.agent_id)) || String(client.created_at || "");
+        const inventoryMs = new Date(inventoryTime).getTime();
+        const value = rule.metric === "agent_offline_seconds"
+          ? (Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null)
+          : (Number.isFinite(inventoryMs) ? Math.max(0,(nowMs-inventoryMs)/3600000) : null);
         if (value == null) continue;
         const matches=matchesRule(value,rule.operator,Number(rule.threshold));
         const states=await all<any>("SELECT triggered_since,event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=? LIMIT 1",[rule.id,client.agent_id]);
@@ -120,10 +126,12 @@ export async function evaluateOfflineAgents(now = new Date()) {
         let eventId=existing[0]?.id?Number(existing[0].id):0;
         if(!eventId) eventId=await runWithId(
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
-          ["rule:"+rule.rule_key,rule.severity,rule.name,`مدت عدم دریافت Heartbeat از آستانه ${rule.threshold} ثانیه عبور کرده است. آخرین مشاهده: ${client.last_seen}`,client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
+          ["rule:"+rule.rule_key,rule.severity,rule.name,rule.metric === "agent_offline_seconds" ? "مدت عدم دریافت Heartbeat از آستانه " + rule.threshold + " ثانیه عبور کرده است. آخرین مشاهده: " + client.last_seen : "زمان به‌روزرسانی Inventory از آستانه " + rule.threshold + " ساعت عبور کرده است. آخرین جمع‌آوری: " + (inventoryTime || "ثبت نشده"),client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
         );
         await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,client.agent_id]);
       }
     }
   } finally { offlineEvaluationRunning = false; }
 }
+
+export const evaluateOfflineAgents = evaluateScheduledRules;
