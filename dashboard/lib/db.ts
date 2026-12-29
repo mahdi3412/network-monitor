@@ -373,6 +373,28 @@ export function initDb(): Promise<void> {
     UNIQUE(agent_id, software_key)
   )`);
 
+  // Optional FTS5 trigram index accelerates substring search (3+ characters).
+  // Keep the ordinary LIKE path as a compatibility fallback when FTS5/trigram is unavailable.
+  try {
+    const ftsTable = await rawAll<any>("SELECT name FROM sqlite_master WHERE type='table' AND name='software_inventory_fts'");
+    if (!ftsTable.length) {
+      await rawRun("CREATE VIRTUAL TABLE software_inventory_fts USING fts5(name,version,publisher,content='software_inventory',content_rowid='id',tokenize='trigram')");
+      await rawRun("INSERT INTO software_inventory_fts(software_inventory_fts) VALUES('rebuild')");
+    }
+    await rawRun(`CREATE TRIGGER IF NOT EXISTS software_inventory_fts_ai AFTER INSERT ON software_inventory BEGIN
+      INSERT INTO software_inventory_fts(rowid,name,version,publisher) VALUES(new.id,new.name,new.version,new.publisher);
+    END`);
+    await rawRun(`CREATE TRIGGER IF NOT EXISTS software_inventory_fts_ad AFTER DELETE ON software_inventory BEGIN
+      INSERT INTO software_inventory_fts(software_inventory_fts,rowid,name,version,publisher) VALUES('delete',old.id,old.name,old.version,old.publisher);
+    END`);
+    await rawRun(`CREATE TRIGGER IF NOT EXISTS software_inventory_fts_au AFTER UPDATE ON software_inventory BEGIN
+      INSERT INTO software_inventory_fts(software_inventory_fts,rowid,name,version,publisher) VALUES('delete',old.id,old.name,old.version,old.publisher);
+      INSERT INTO software_inventory_fts(rowid,name,version,publisher) VALUES(new.id,new.name,new.version,new.publisher);
+    END`);
+  } catch (error) {
+    console.warn("software FTS5 trigram index unavailable; using LIKE search", error);
+  }
+
   await rawRun(`CREATE TABLE IF NOT EXISTS software_version_catalog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
