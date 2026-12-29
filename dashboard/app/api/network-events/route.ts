@@ -22,10 +22,17 @@ export async function GET(request: Request) {
      FROM network_events ${filter} ORDER BY created_at DESC,id DESC LIMIT ?`,
     [limit]
   );
+  const ids = events.map((event:any)=>Number(event.id));
+  const auditRows = ids.length ? await all<any>(
+    "SELECT id,event_id,action,previous_status,new_status,actor,details_json,created_at FROM network_event_audit WHERE event_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY created_at DESC,id DESC",
+    ids
+  ) : [];
+  const auditByEvent = new Map<number,any[]>();
+  for(const row of auditRows){const key=Number(row.event_id);const list=auditByEvent.get(key)||[];list.push(row);auditByEvent.set(key,list);}
   const counts = await all<any>(
     "SELECT COUNT(*) AS total, SUM(CASE WHEN status<>'Resolved' THEN 1 ELSE 0 END) AS open FROM network_events"
   );
-  return json({ events, total: Number(counts[0]?.total || 0), open: Number(counts[0]?.open || 0) });
+  return json({ events:events.map((event:any)=>({...event,audit:auditByEvent.get(Number(event.id))||[]})), total: Number(counts[0]?.total || 0), open: Number(counts[0]?.open || 0) });
 }
 
 export async function POST(request: Request) {
@@ -40,11 +47,16 @@ export async function POST(request: Request) {
     const existing = await all<any>("SELECT id,status FROM network_events WHERE id=? LIMIT 1", [id]);
     if (!existing.length) return json({ ok: false, error: "رخداد پیدا نشد." }, 404);
     const now = new Date().toISOString();
+    let newStatus = String(existing[0].status || "New");
+    let details: Record<string,unknown> = {};
     if (action === "acknowledge") {
+      newStatus = "Acknowledged";
       await run("UPDATE network_events SET status='Acknowledged',acknowledged_at=COALESCE(acknowledged_at,?),updated_at=? WHERE id=?", [now,now,id]);
     } else if (action === "resolve") {
+      newStatus = "Resolved";
       await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=?", [now,now,id]);
     } else if (action === "reopen") {
+      newStatus = "New";
       await run("UPDATE network_events SET status='New',acknowledged_at=NULL,resolved_at=NULL,suppressed_until=NULL,updated_at=? WHERE id=?", [now,id]);
     } else {
       const minutes = Number(body?.minutes);
@@ -52,8 +64,12 @@ export async function POST(request: Request) {
         return json({ ok: false, error: "مدت Suppress باید بین ۱ تا ۱۰۰۸۰ دقیقه باشد." }, 400);
       }
       const until = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+      newStatus = "Suppressed";
+      details = { minutes, until };
       await run("UPDATE network_events SET status='Suppressed',suppressed_until=?,updated_at=? WHERE id=?", [until,now,id]);
     }
+    await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,details_json,created_at) VALUES(?,?,?,?,?,?,?)",
+      [id,action,String(existing[0].status||"New"),newStatus,process.env.ADMIN_USERNAME||"admin",Object.keys(details).length?JSON.stringify(details):null,now]);
     return json({ ok: true, changed: true });
   } catch {
     return json({ ok: false, error: "ثبت وضعیت رخداد ناموفق بود." }, 500);
