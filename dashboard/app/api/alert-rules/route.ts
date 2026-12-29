@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const METRICS = new Set(["cpu_percent","memory_percent","disk_free_percent","agent_offline_seconds","inventory_stale_hours","agent_version_outdated"]);
+const METRICS = new Set(["cpu_percent","memory_percent","disk_free_percent","agent_offline_seconds","inventory_stale_hours","agent_version_outdated","latency_ms","packet_loss_percent"]);
 const OPERATORS = new Set([">",">=","<","<=","="]);
 const SEVERITIES = new Set(["info","warning","critical"]);
 const text = (value: unknown, max = 120) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,max);
