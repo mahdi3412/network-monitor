@@ -223,6 +223,20 @@ export function initDb(): Promise<void> {
     PRIMARY KEY(switch_ip, local_port, protocol, remote_chassis_id, remote_system_name)
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS telemetry_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    collected_at TEXT NOT NULL,
+    cpu_percent REAL,
+    memory_total_bytes INTEGER,
+    memory_used_bytes INTEGER,
+    disk_total_bytes INTEGER,
+    disk_free_bytes INTEGER,
+    net_rx_bytes_sec REAL,
+    net_tx_bytes_sec REAL,
+    latency_ms REAL,
+    packet_loss_percent REAL
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS network_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_type TEXT NOT NULL,
@@ -397,6 +411,8 @@ export function initDb(): Promise<void> {
   await rawRun("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_created_at ON network_events(created_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_agent_time ON telemetry_samples(agent_id,collected_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_time ON telemetry_samples(collected_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_host_snapshots_run ON network_scan_host_snapshots(run_id,identity_key)");

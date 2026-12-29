@@ -164,7 +164,28 @@ export async function POST(req: Request) {
       );
     }
 
+    // Store only explicitly supplied, finite telemetry values. Missing metrics stay NULL.
+    const telemetry = body.telemetry && typeof body.telemetry === "object" ? body.telemetry : null;
+    if (telemetry) {
+      const metric = (key: string, min: number, max: number) => {
+        const value = Number(telemetry[key]);
+        return telemetry[key] === null || telemetry[key] === undefined || telemetry[key] === "" || !Number.isFinite(value)
+          ? null : Math.min(max, Math.max(min, value));
+      };
+      const memoryTotal = metric("memoryTotalBytes", 0, Number.MAX_SAFE_INTEGER);
+      const memoryUsed = metric("memoryUsedBytes", 0, Number.MAX_SAFE_INTEGER);
+      const diskTotal = metric("diskTotalBytes", 0, Number.MAX_SAFE_INTEGER);
+      const diskFree = metric("diskFreeBytes", 0, Number.MAX_SAFE_INTEGER);
+      await run(
+        "INSERT INTO telemetry_samples(agent_id,collected_at,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_free_bytes,net_rx_bytes_sec,net_tx_bytes_sec,latency_ms,packet_loss_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [agentId, now, metric("cpuPercent", 0, 100), memoryTotal, memoryUsed, diskTotal, diskFree,
+          metric("netRxBytesSec", 0, 1e12), metric("netTxBytesSec", 0, 1e12),
+          metric("latencyMs", 0, 600000), metric("packetLossPercent", 0, 100)]
+      );
+    }
+
     pruneHeartbeats();
+
 
     return NextResponse.json({
       ok: true,
