@@ -167,7 +167,7 @@ export async function evaluateScheduledRules(now = new Date()) {
         const lastSeenMs = new Date(client.last_seen).getTime();
         const inventoryTime = inventoryTimes.get(String(client.agent_id)) || String(client.created_at || "");
         const inventoryMs = new Date(inventoryTime).getTime();
-        const minimumAgentVersion=String(process.env.MIN_SUPPORTED_AGENT_VERSION||"2.2.3");
+        const minimumAgentVersion=String(process.env.MIN_SUPPORTED_AGENT_VERSION||"2.2.4");
         const versionOutdated=rule.metric==="agent_version_outdated"?isOutdatedVersion(client.agent_version,minimumAgentVersion):null;
         const value = rule.metric === "agent_offline_seconds"
           ? (Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null)
