@@ -3,9 +3,9 @@ import {useCallback,useEffect,useState} from "react";
 type Target={id:number;name:string;kind:string;host:string;port:number|null;query_name:string|null;interval_seconds:number;timeout_ms:number;enabled:number;checked_at:string|null;success:number|null;latency_ms:number|null;packet_loss_percent:number|null;error_message:string|null};
 function dateLabel(v:string|null){if(!v)return "—";const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString("fa-IR"):"—";}
 export default function MonitoringTargetsPage(){
- const [targets,setTargets]=useState<Target[]>([]);const [name,setName]=useState("");const [kind,setKind]=useState("tcp");const [host,setHost]=useState("");const [port,setPort]=useState("443");const [queryName,setQueryName]=useState("example.com");const [interval,setInterval]=useState("60");const [timeout,setTimeoutValue]=useState("3000");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const [targets,setTargets]=useState<Target[]>([]);const [name,setName]=useState("");const [kind,setKind]=useState("tcp");const [host,setHost]=useState("");const [port,setPort]=useState("443");const [queryName,setQueryName]=useState("example.com");const [interval,setIntervalSeconds]=useState("60");const [timeout,setTimeoutValue]=useState("3000");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
  const load=useCallback(async()=>{try{const r=await fetch("/api/monitoring-targets",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"دریافت اهداف ناموفق بود");setTargets(d.targets||[]);}catch(e){setError(e instanceof Error?e.message:"خطا");}},[]);
- useEffect(()=>{void load();const timer=setInterval(()=>void load(),30000);return()=>clearInterval(timer);},[load]);
+ useEffect(()=>{void load();const timer=setIntervalSeconds(()=>void load(),30000);return()=>clearInterval(timer);},[load]);
  async function create(e:React.FormEvent){e.preventDefault();setLoading(true);setError("");try{const r=await fetch("/api/monitoring-targets",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name,kind,host,port:kind==="tcp"?Number(port):null,queryName,intervalSeconds:Number(interval),timeoutMs:Number(timeout)})});const d=await r.json();if(!r.ok)throw new Error(d.error||"ثبت هدف ناموفق بود");setName("");setHost("");await load();}catch(e){setError(e instanceof Error?e.message:"خطا");}finally{setLoading(false);}}
  async function disable(id:number){try{const r=await fetch("/api/monitoring-targets?id="+id,{method:"DELETE"});if(!r.ok)throw new Error();await load();}catch{setError("غیرفعال‌سازی هدف ناموفق بود.");}}
  return <main className="page-shell">
@@ -17,7 +17,7 @@ export default function MonitoringTargetsPage(){
    <input required value={host} onChange={e=>setHost(e.target.value)} placeholder={kind==="dns"?"IP سرور DNS":"IP یا نام میزبان"}/>
    {kind==="tcp"&&<input required type="number" min="1" max="65535" value={port} onChange={e=>setPort(e.target.value)} placeholder="Port"/>}
    {kind==="dns"&&<input required value={queryName} onChange={e=>setQueryName(e.target.value)} placeholder="نام دامنه برای Query"/>}
-   <input type="number" min="30" max="86400" value={interval} onChange={e=>setInterval(e.target.value)} placeholder="فاصله بررسی (ثانیه)"/>
+   <input type="number" min="30" max="86400" value={interval} onChange={e=>setIntervalSeconds(e.target.value)} placeholder="فاصله بررسی (ثانیه)"/>
    <input type="number" min="500" max="5000" value={timeout} onChange={e=>setTimeoutValue(e.target.value)} placeholder="Timeout (ms)"/>
    <button className="refresh" disabled={loading}>{loading?"در حال ثبت…":"افزودن هدف"}</button>
   </form></section>
