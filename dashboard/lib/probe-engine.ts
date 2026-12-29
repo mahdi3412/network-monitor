@@ -76,8 +76,13 @@ async function probeTarget(target:Target,now:Date){
    "INSERT INTO network_events(event_type,severity,title,description,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES('probe_failure','warning',?,?,?,?,'New',?,1,?)",
    [target.name+" مشکل دسترس‌پذیری یا Packet Loss دارد",failed?"سه چرخه متوالی Probe ناموفق بوده است. آخرین خطا: "+(errors[errors.length-1]||"probe failed"):"Packet loss حداقل ۵۰٪ در سه چرخه متوالی ثبت شده است.",target.host,at,dedupe,at]
   );
+  await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",at]);
  }else if(success){
-  await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE dedupe_key=? AND status<>'Resolved'",[at,at,dedupe]);
+  const active=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=? AND status<>'Resolved'",[dedupe]);
+  for(const event of active){
+   await run("UPDATE network_events SET status='Resolved',resolved_at=?,suppressed_until=NULL,updated_at=? WHERE id=?",[at,at,event.id]);
+   await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[event.id,"auto_resolve",event.status,"Resolved","system",at]);
+  }
  }
 }
 
