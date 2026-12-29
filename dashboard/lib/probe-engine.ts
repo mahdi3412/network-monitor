@@ -74,7 +74,7 @@ async function probeTarget(target:Target,now:Date){
   const active=await all<any>("SELECT id FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupe]);
   if(!active.length)await runWithId(
    "INSERT INTO network_events(event_type,severity,title,description,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES('probe_failure','warning',?,?,?,?,'New',?,1,?)",
-   [target.name+" در دسترس نیست",failed?"سه چرخه متوالی Probe ناموفق بوده است. آخرین خطا: "+(errors[errors.length-1]||"probe failed"):"Packet loss حداقل ۵۰٪ در سه چرخه متوالی ثبت شده است.",target.host,at,dedupe,at]
+   [target.name+" مشکل دسترس‌پذیری یا Packet Loss دارد",failed?"سه چرخه متوالی Probe ناموفق بوده است. آخرین خطا: "+(errors[errors.length-1]||"probe failed"):"Packet loss حداقل ۵۰٪ در سه چرخه متوالی ثبت شده است.",target.host,at,dedupe,at]
   );
  }else if(success){
   await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE dedupe_key=? AND status<>'Resolved'",[at,at,dedupe]);
