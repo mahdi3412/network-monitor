@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { all, initDb, run, runWithId } from "../../../lib/db";
-import { resetAlertRuleStates } from "../../../lib/alert-engine";
+import { normalizeAlertScope, resetAlertRuleStates } from "../../../lib/alert-engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,11 +30,11 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     await initDb();
-    const body = await request.json(), value = validate(body);
-    if (!value) return NextResponse.json({error:"قانون هشدار نامعتبر است."},{status:400});
+    const body = await request.json(), value = validate(body), scopeValue=normalizeAlertScope(body?.scope);
+    if (!value || !scopeValue) return NextResponse.json({error:"قانون هشدار یا محدوده آن نامعتبر است."},{status:400});
     const key = text(body?.ruleKey || "",80) || "custom-" + crypto.randomUUID();
     const now = new Date().toISOString();
-    const scope = body?.scope && typeof body.scope === "object" && !Array.isArray(body.scope) ? JSON.stringify(body.scope) : "{}";
+    const scope = JSON.stringify(scopeValue);
     const id = await runWithId("INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       [key,value.name,value.metric,value.operator,value.threshold,value.duration,value.severity,value.enabled,scope,now,now]);
     return NextResponse.json({ok:true,id},{status:201});
@@ -48,15 +48,17 @@ export async function PATCH(request: Request) {
     await initDb();
     const body = await request.json(), id = Number(body?.id), value = validate(body);
     if (!Number.isSafeInteger(id) || id <= 0 || !value) return NextResponse.json({error:"قانون نامعتبر است."},{status:400});
-    const result = await all<any>("SELECT id,name,metric,operator,threshold,duration_seconds,severity,enabled FROM alert_rules WHERE id=? LIMIT 1",[id]);
+    const result = await all<any>("SELECT id,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json FROM alert_rules WHERE id=? LIMIT 1",[id]);
     if (!result.length) return NextResponse.json({error:"قانون پیدا نشد."},{status:404});
     const previous=result[0];
+    const scopeValue=body?.scope===undefined?null:normalizeAlertScope(body.scope);
+    if(body?.scope!==undefined&&!scopeValue)return NextResponse.json({error:"محدوده قانون نامعتبر است."},{status:400});
     const changed=String(previous.name)!==value.name || String(previous.metric)!==value.metric ||
       String(previous.operator)!==value.operator || Number(previous.threshold)!==value.threshold ||
       Number(previous.duration_seconds)!==value.duration || String(previous.severity)!==value.severity ||
       Number(previous.enabled)!==value.enabled;
     if(changed) await resetAlertRuleStates(id,"rule_changed");
-    const scope = body?.scope && typeof body.scope === "object" && !Array.isArray(body.scope) ? JSON.stringify(body.scope) : String((await all<any>("SELECT scope_json FROM alert_rules WHERE id=?",[id]))[0]?.scope_json||"{}");
+    const scope = scopeValue?JSON.stringify(scopeValue):String(previous.scope_json||"{}");
     await run("UPDATE alert_rules SET name=?,metric=?,operator=?,threshold=?,duration_seconds=?,severity=?,enabled=?,scope_json=?,updated_at=? WHERE id=?",
       [value.name,value.metric,value.operator,value.threshold,value.duration,value.severity,value.enabled,scope,new Date().toISOString(),id]);
     return NextResponse.json({ok:true,statesReset:changed});
