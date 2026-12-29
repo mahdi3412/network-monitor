@@ -57,10 +57,11 @@ export async function POST(req: Request) {
           { sql: "DELETE FROM software_inventory WHERE agent_id=?", params: [agentId] },
           ...normalized.map((item: any) => {
             const latestVersion = latestVersions.get(softwareCatalogKey(item.name,item.publisher)) || null;
-            const outdated = latestVersion ? isOutdatedVersion(item.version,latestVersion) === true : false;
+            const comparison = latestVersion ? isOutdatedVersion(item.version,latestVersion) : null;
+            const outdated = comparison === null ? -1 : comparison ? 1 : 0;
             return {
               sql: "INSERT INTO software_inventory(agent_id,software_key,name,version,publisher,install_date,architecture,install_location,source,latest_version,is_outdated,collected_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              params: [agentId,item.key,item.name,item.version,item.publisher,item.installDate,item.architecture,item.installLocation,item.source,latestVersion,outdated?1:0,collectedAt,collectedAt]
+              params: [agentId,item.key,item.name,item.version,item.publisher,item.installDate,item.architecture,item.installLocation,item.source,latestVersion,outdated,collectedAt,collectedAt]
             };
           })
         ];
