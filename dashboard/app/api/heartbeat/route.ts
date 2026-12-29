@@ -186,7 +186,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (telemetry) await evaluateAgentMetrics(agentId, textOrNull(body.ip, 64), telemetry);
+    if (telemetry) await evaluateAgentMetrics(agentId, textOrNull(body.ip, 64), telemetry).catch((error) => console.error("alert evaluation failed", error));
 
     // Keep high-frequency telemetry bounded; retain the most recent seven days.
     if (telemetry && Date.now() - lastTelemetryPruneAt >= 60 * 60 * 1000) {
