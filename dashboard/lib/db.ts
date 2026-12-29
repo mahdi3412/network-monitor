@@ -262,6 +262,13 @@ export function initDb(): Promise<void> {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  const defaultRuleTime = new Date().toISOString();
+  await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ["cpu-high","CPU بیش از ۹۰٪","cpu_percent",">",90,300,"warning",1,"{}",defaultRuleTime,defaultRuleTime]);
+  await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ["memory-high","RAM بیش از ۹۰٪","memory_percent",">",90,300,"warning",1,"{}",defaultRuleTime,defaultRuleTime]);
+  await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ["disk-low","فضای آزاد دیسک کمتر از ۱۰٪","disk_free_percent","<",10,60,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
   await rawRun(`CREATE TABLE IF NOT EXISTS alert_rule_states (
     rule_id INTEGER NOT NULL,
     agent_id TEXT NOT NULL,
