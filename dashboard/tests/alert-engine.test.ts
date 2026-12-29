@@ -70,7 +70,7 @@ test("alert scopes match explicit Agent IDs and IPv4 CIDR ranges and fail closed
 
 test("alert cooldown suppresses repeats until the configured boundary and handles future timestamps safely",()=>{
  const now=100000;
- assert.equal(isCooldownActive("1970-01-01T00:01:09.999Z",now,30),true);
+ assert.equal(isCooldownActive("1970-01-01T00:01:10.001Z",now,30),true);
  assert.equal(isCooldownActive("1970-01-01T00:01:10.000Z",now,30),false);
  assert.equal(isCooldownActive("1970-01-01T00:01:40.001Z",now,30),true);
  assert.equal(isCooldownActive("1970-01-01T00:01:39.999Z",now,0),false);
