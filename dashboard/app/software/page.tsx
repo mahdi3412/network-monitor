@@ -70,7 +70,7 @@ export default function SoftwareInventoryPage() {
       <div className="page-heading">
         <div><div className="eyebrow">ASSET MANAGEMENT</div><h1>موجودی نرم‌افزار سازمان</h1>
           <p className="muted">جستجو و فیلتر روی دیتابیس سرور انجام می‌شود؛ تمام اطلاعات Endpoint به مرورگر منتقل نمی‌شود.</p></div>
-        <a className="refresh" href={"/api/software?" + exportParams.toString()}>خروجی CSV</a>
+        <div className="filters"><a className="refresh" href="/software/common">نرم‌افزارهای مشترک</a><a className="refresh" href={"/api/software?" + exportParams.toString()}>خروجی CSV</a></div>
       </div>
       <section className="card">
         <div className="inventory-filters">
