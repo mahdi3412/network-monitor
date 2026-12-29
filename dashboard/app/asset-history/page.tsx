@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useState} from "react";
 type Item={asset_type:string;change_type:string;item_type:string|null;item_key:string;software_name:string|null;old_version:string|null;new_version:string|null;old_value_json:string|null;new_value_json:string|null;detected_at:string;agent_id:string;hostname:string|null;ip:string|null};
 type Result={items:Item[];total:number;page:number;pageSize:number;pages:number};
 function dateLabel(v:string){const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString("fa-IR"):"—";}
-const changeLabels:Record<string,string>={added:"افزوده شد",changed:"تغییر کرد",removed:"حذف شد",installed:"نصب شد",uninstalled:"حذف نصب شد",version_changed:"نسخه تغییر کرد"};
+const changeLabels:Record<string,string>={added:"افزوده شد",changed:"تغییر کرد",removed:"در آخرین Inventory دیده نشد",missing:"در آخرین Inventory دیده نشد",installed:"نصب شد",uninstalled:"حذف نصب شد",version_changed:"نسخه تغییر کرد"};
 export default function AssetHistoryPage(){
  const [type,setType]=useState("all");const [q,setQ]=useState("");const [page,setPage]=useState(1);const [data,setData]=useState<Result|null>(null);const [loading,setLoading]=useState(false);const [error,setError]=useState("");
  const params=useMemo(()=>{const p=new URLSearchParams();p.set("type",type);if(q.trim())p.set("q",q.trim());p.set("page",String(page));p.set("pageSize","50");return p;},[type,q,page]);
