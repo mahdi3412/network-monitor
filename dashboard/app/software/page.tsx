@@ -111,14 +111,14 @@ export default function SoftwareInventoryPage() {
         <div className="events-toolbar"><strong>{(result?.total ?? 0).toLocaleString("fa-IR")} نتیجه</strong><span className="muted">{loading ? "در حال جستجو…" : "فیلتر سمت سرور فعال است"}</span></div>
         {error && <p className="range-message">{error}</p>}
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>نرم‌افزار</th><th>نسخه نصب‌شده</th><th>آخرین نسخه</th><th>وضعیت</th><th>ناشر</th><th>سیستم</th><th>IP</th><th>سیستم‌عامل</th><th>RAM</th><th>معماری</th><th>تاریخ نصب</th><th>آخرین جمع‌آوری</th></tr></thead>
+          <thead><tr><th>نرم‌افزار</th><th>نسخه نصب‌شده</th><th>آخرین نسخه</th><th>وضعیت</th><th>ناشر</th><th>وضعیت ناشر</th><th>سیستم</th><th>IP</th><th>سیستم‌عامل</th><th>RAM</th><th>معماری</th><th>تاریخ نصب</th><th>آخرین جمع‌آوری</th></tr></thead>
           <tbody>{(result?.items || []).map((row, i) => <tr key={row.agent_id + "|" + row.name + "|" + i}>
-            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.latest_version || "—"}</td><td>{row.is_outdated === 1 ? <strong>قدیمی</strong> : row.is_outdated === 0 && row.latest_version ? "به‌روز" : "نامشخص"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td>
+            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.latest_version || "—"}</td><td>{row.is_outdated === 1 ? <strong>قدیمی</strong> : row.is_outdated === 0 && row.latest_version ? "به‌روز" : "نامشخص"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td><td>{row.publisher_status==="verified"?"تأییدشده":row.publisher_status==="unverified"?"تأییدنشده":"نامشخص"}</td>
             <td><a href={"/clients/" + encodeURIComponent(row.agent_id)}>{row.hostname || row.agent_id}</a></td><td dir="ltr">{row.ip || "—"}</td>
             <td>{row.os_version || "—"}</td><td>{row.ram_mb == null ? "—" : (row.ram_mb / 1024).toFixed(1) + " GB"}</td>
             <td>{row.architecture || "—"}</td><td>{row.install_date || "—"}</td><td>{dateLabel(row.collected_at)}</td>
           </tr>)}
-          {!result?.items?.length && <tr><td colSpan={12} className="muted">{loading ? "در حال بارگذاری…" : "موردی پیدا نشد."}</td></tr>}</tbody>
+          {!result?.items?.length && <tr><td colSpan={13} className="muted">{loading ? "در حال بارگذاری…" : "موردی پیدا نشد."}</td></tr>}</tbody>
         </table></div>
         <div className="events-toolbar">
           <span className="muted">صفحه {page} از {result?.pages ?? 1}</span>
