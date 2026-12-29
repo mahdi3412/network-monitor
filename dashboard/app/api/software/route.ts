@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     if (installDateTo) { where.push(installDateExpr + "<=?"); args.push(installDateTo); }
     if (collectedFrom) { where.push("substr(s.collected_at,1,10)>=?"); args.push(collectedFrom); }
     if (collectedTo) { where.push("substr(s.collected_at,1,10)<=?"); args.push(collectedTo); }
-    const publisherKeyExpr = "lower(trim(replace(replace(replace(COALESCE(s.publisher,''),'  ',' '),'  ',' '),'  ',' ')))";
+    const publisherKeyExpr = "lower(trim(replace(replace(replace(replace(replace(replace(replace(COALESCE(s.publisher,''),'  ',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' ')))";
     const verifiedPublisherExpr = "EXISTS (SELECT 1 FROM software_publisher_catalog sp WHERE sp.publisher_key="+publisherKeyExpr+" AND sp.enabled=1)";
     if(publisherStatus==="unknown")where.push("COALESCE(trim(s.publisher),'')=''");
     if(publisherStatus==="verified")where.push("COALESCE(trim(s.publisher),'')<>'' AND "+verifiedPublisherExpr);
