@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 type SoftwareRow = {
   agent_id: string; hostname: string | null; ip: string | null; os_version: string | null;
-  ram_mb: number | null; name: string; version: string | null; publisher: string | null;
+  ram_mb: number | null; name: string; version: string | null; latest_version: string | null; is_outdated: number; publisher: string | null;
   architecture: string | null; install_date: string | null; install_location: string | null;
   source: string | null; collected_at: string;
 };
@@ -23,6 +23,7 @@ export default function SoftwareInventoryPage() {
   const [subnet, setSubnet] = useState("");
   const [version, setVersion] = useState("");
   const [minRamGb, setMinRamGb] = useState("");
+  const [outdated, setOutdated] = useState(false);
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,10 +37,11 @@ export default function SoftwareInventoryPage() {
     if (subnet.trim()) p.set("subnet", subnet.trim());
     if (version.trim()) p.set("version", version.trim());
     if (minRamGb.trim()) p.set("minRamGb", minRamGb);
+    if (outdated) p.set("outdated", "1");
     p.set("page", String(page));
     p.set("pageSize", "50");
     return p;
-  }, [query, publisher, architecture, os, subnet, version, minRamGb, page]);
+  }, [query, publisher, architecture, os, subnet, version, minRamGb, outdated, page]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,7 +62,7 @@ export default function SoftwareInventoryPage() {
   }, [load]);
 
   function reset() {
-    setQuery(""); setPublisher(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setPage(1);
+    setQuery(""); setPublisher(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setOutdated(false); setPage(1);
   }
   const exportParams = new URLSearchParams(params);
   exportParams.set("format", "csv");
@@ -70,7 +72,7 @@ export default function SoftwareInventoryPage() {
       <div className="page-heading">
         <div><div className="eyebrow">ASSET MANAGEMENT</div><h1>موجودی نرم‌افزار سازمان</h1>
           <p className="muted">جستجو و فیلتر روی دیتابیس سرور انجام می‌شود؛ تمام اطلاعات Endpoint به مرورگر منتقل نمی‌شود.</p></div>
-        <a className="refresh" href={"/api/software?" + exportParams.toString()}>خروجی CSV</a>
+        <div className="filters"><a className="refresh" href="/software/catalog">کاتالوگ نسخه‌ها</a><a className="refresh" href={"/api/software?" + exportParams.toString()}>خروجی CSV</a></div>
       </div>
       <section className="card">
         <div className="inventory-filters">
@@ -82,20 +84,21 @@ export default function SoftwareInventoryPage() {
           </select>
           <input value={os} onChange={e => {setOs(e.target.value);setPage(1);}} placeholder="سیستم‌عامل شامل..." aria-label="فیلتر سیستم‌عامل" />
           <input value={minRamGb} onChange={e => {setMinRamGb(e.target.value);setPage(1);}} type="number" min="0" max="4096" placeholder="حداقل RAM (GB)" aria-label="حداقل RAM" />
+          <label><input type="checkbox" checked={outdated} onChange={e=>{setOutdated(e.target.checked);setPage(1);}}/> فقط نسخه‌های قدیمی</label>
           <input value={subnet} onChange={e => {setSubnet(e.target.value);setPage(1);}} placeholder="Subnet دقیق، مانند 192.168.1.0/24" aria-label="فیلتر Subnet" />
           <button className="refresh" onClick={reset}>پاک‌کردن فیلترها</button>
         </div>
         <div className="events-toolbar"><strong>{(result?.total ?? 0).toLocaleString("fa-IR")} نتیجه</strong><span className="muted">{loading ? "در حال جستجو…" : "فیلتر سمت سرور فعال است"}</span></div>
         {error && <p className="range-message">{error}</p>}
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>نرم‌افزار</th><th>نسخه</th><th>ناشر</th><th>سیستم</th><th>IP</th><th>سیستم‌عامل</th><th>RAM</th><th>معماری</th><th>تاریخ نصب</th><th>آخرین جمع‌آوری</th></tr></thead>
+          <thead><tr><th>نرم‌افزار</th><th>نسخه نصب‌شده</th><th>آخرین نسخه</th><th>وضعیت</th><th>ناشر</th><th>سیستم</th><th>IP</th><th>سیستم‌عامل</th><th>RAM</th><th>معماری</th><th>تاریخ نصب</th><th>آخرین جمع‌آوری</th></tr></thead>
           <tbody>{(result?.items || []).map((row, i) => <tr key={row.agent_id + "|" + row.name + "|" + i}>
-            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td>
+            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.latest_version || "—"}</td><td>{row.is_outdated === 1 ? <strong>قدیمی</strong> : row.is_outdated === 0 && row.latest_version ? "به‌روز" : "نامشخص"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td>
             <td><a href={"/clients/" + encodeURIComponent(row.agent_id)}>{row.hostname || row.agent_id}</a></td><td dir="ltr">{row.ip || "—"}</td>
             <td>{row.os_version || "—"}</td><td>{row.ram_mb == null ? "—" : (row.ram_mb / 1024).toFixed(1) + " GB"}</td>
             <td>{row.architecture || "—"}</td><td>{row.install_date || "—"}</td><td>{dateLabel(row.collected_at)}</td>
           </tr>)}
-          {!result?.items?.length && <tr><td colSpan={10} className="muted">{loading ? "در حال بارگذاری…" : "موردی پیدا نشد."}</td></tr>}</tbody>
+          {!result?.items?.length && <tr><td colSpan={12} className="muted">{loading ? "در حال بارگذاری…" : "موردی پیدا نشد."}</td></tr>}</tbody>
         </table></div>
         <div className="events-toolbar">
           <span className="muted">صفحه {page} از {result?.pages ?? 1}</span>
