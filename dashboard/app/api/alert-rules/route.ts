@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const METRICS = new Set(["cpu_percent","memory_percent","disk_free_percent","agent_offline_seconds"]);
+const METRICS = new Set(["cpu_percent","memory_percent","disk_free_percent","agent_offline_seconds","inventory_stale_hours"]);
 const OPERATORS = new Set([">",">=","<","<=","="]);
 const SEVERITIES = new Set(["info","warning","critical"]);
 const text = (value: unknown, max = 120) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,max);
@@ -17,7 +17,7 @@ function validate(body: any) {
   if (!name || !METRICS.has(metric) || !OPERATORS.has(operator) || !Number.isFinite(threshold) ||
       !Number.isInteger(duration) || duration < 0 || duration > 86400 || !SEVERITIES.has(severity)) return null;
   if ((metric.endsWith("percent") || metric === "cpu_percent" || metric === "memory_percent") && (threshold < 0 || threshold > 100)) return null;
-  if (metric === "agent_offline_seconds" && (threshold < 0 || threshold > 604800)) return null;
+  if (metric === "agent_offline_seconds" && (threshold < 0 || threshold > 604800)) return null;\n  if (metric === "inventory_stale_hours" && (threshold < 0 || threshold > 8760)) return null;
   return {name,metric,operator,threshold,duration,severity,enabled:body?.enabled === false ? 0 : 1};
 }
 export async function GET() {
