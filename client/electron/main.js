@@ -295,6 +295,27 @@ function publish() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("agent-state", getState());
 }
 
+function parseWindowsPacketLoss(output) {
+  const text = String(output || "");
+  const match = text.match(/\\((\\d+(?:\\.\\d+)?)%\\s*loss\\)/i);
+  if (match) return Math.max(0, Math.min(100, Number(match[1])));
+  const lost = text.match(/Lost\\s*=\\s*(\\d+)/i);
+  const sent = text.match(/Packets:\\s*Sent\\s*=\\s*(\\d+)/i);
+  if (lost && sent && Number(sent[1]) > 0) return Math.max(0, Math.min(100, Number(lost[1]) / Number(sent[1]) * 100));
+  return null;
+}
+
+async function measureGatewayPacketLoss(gateway) {
+  const target = String(gateway || "").trim();
+  if (!target || !/^[0-9a-f:.]+$/i.test(target)) return null;
+  return new Promise(resolve => {
+    execFile("ping", ["-n", "4", "-w", "1000", target], { windowsHide: true, timeout: 6500 }, (error, stdout, stderr) => {
+      const value = parseWindowsPacketLoss(String(stdout || "") + "\\n" + String(stderr || ""));
+      resolve(value);
+    });
+  });
+}
+
 async function collectTelemetry() {
   const memoryTotalBytes = os.totalmem();
   const memoryUsedBytes = Math.max(0, memoryTotalBytes - os.freemem());
@@ -305,8 +326,10 @@ async function collectTelemetry() {
   let netRxBytesSec = null;
   let netTxBytesSec = null;
   let serviceStatuses = null;
+  let packetLossPercent = null;
 
   if (process.platform === "win32") {
+    packetLossPercent = await measureGatewayPacketLoss(networkInfo.gateway);
     const script = [
       "$ErrorActionPreference='Stop'",
       "$cpu=$null; try {$cpu=(Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 1).CounterSamples[0].CookedValue} catch {}",
@@ -357,7 +380,7 @@ async function collectTelemetry() {
     netRxBytesSec,
     netTxBytesSec,
     latencyMs: runtime.lastLatencyMs,
-    packetLossPercent: null,
+    packetLossPercent,
     serviceStatuses
   };
 }
