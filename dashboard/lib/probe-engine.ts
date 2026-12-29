@@ -7,6 +7,7 @@ import { all, initDb, run, runWithId } from "./db";
 const execFileAsync=promisify(execFile);
 type Target={id:number;name:string;kind:"tcp"|"icmp"|"dns";host:string;port:number|null;query_name:string|null;interval_seconds:number;timeout_ms:number};
 let running=false;
+let lastProbePruneAt=0;
 
 function tcpProbe(host:string,port:number,timeout:number):Promise<number>{
  return new Promise((resolve,reject)=>{
@@ -56,14 +57,15 @@ async function probeTarget(target:Target,now:Date){
  const at=now.toISOString();
  await run("INSERT INTO monitoring_probe_results(target_id,checked_at,success,latency_ms,packet_loss_percent,error_message) VALUES(?,?,?,?,?,?)",
   [target.id,at,success?1:0,latency,loss,success?null:(errors[errors.length-1]||"probe failed")]);
- const recent=await all<any>("SELECT success FROM monitoring_probe_results WHERE target_id=? ORDER BY checked_at DESC LIMIT 3",[target.id]);
+ const recent=await all<any>("SELECT success,packet_loss_percent FROM monitoring_probe_results WHERE target_id=? ORDER BY checked_at DESC LIMIT 3",[target.id]);
  const failed=recent.length===3&&recent.every((row:any)=>Number(row.success)===0);
+ const lossy=recent.length===3&&recent.every((row:any)=>Number(row.packet_loss_percent)>=50);
  const dedupe="probe:"+target.id;
- if(failed){
+ if(failed||lossy){
   const active=await all<any>("SELECT id FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupe]);
   if(!active.length)await runWithId(
    "INSERT INTO network_events(event_type,severity,title,description,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES('probe_failure','warning',?,?,?,?,'New',?,1,?)",
-   [target.name+" در دسترس نیست","سه چرخه متوالی Probe ناموفق بوده است. آخرین خطا: "+(errors[errors.length-1]||"probe failed"),target.host,at,dedupe,at]
+   [target.name+" در دسترس نیست",failed?"سه چرخه متوالی Probe ناموفق بوده است. آخرین خطا: "+(errors[errors.length-1]||"probe failed"):"Packet loss حداقل ۵۰٪ در سه چرخه متوالی ثبت شده است.",target.host,at,dedupe,at]
   );
  }else if(success){
   await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE dedupe_key=? AND status<>'Resolved'",[at,at,dedupe]);
@@ -85,7 +87,10 @@ export async function evaluateMonitoringTargets(now=new Date()){
   for(let i=0;i<due.length;i+=5){
    await Promise.all(due.slice(i,i+5).map(target=>probeTarget(target,now).catch(error=>console.error("probe target failed",target.id,error))));
   }
-  const cutoff=new Date(now.getTime()-30*24*60*60*1000).toISOString();
-  await run("DELETE FROM monitoring_probe_results WHERE checked_at<?",[cutoff]);
+  if(now.getTime()-lastProbePruneAt>=60*60*1000){
+   lastProbePruneAt=now.getTime();
+   const cutoff=new Date(now.getTime()-30*24*60*60*1000).toISOString();
+   await run("DELETE FROM monitoring_probe_results WHERE checked_at<?",[cutoff]);
+  }
  }finally{running=false;}
 }
