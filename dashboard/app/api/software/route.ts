@@ -22,6 +22,8 @@ export async function GET(request: Request) {
     const subnet = (params.get("subnet") || "").trim().slice(0, 64);
     const version = (params.get("version") || "").trim().slice(0, 80);
     const outdated = params.get("outdated") === "1";
+    const installDateFrom = (params.get("installDateFrom") || "").match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)?.[0] || "";
+    const installDateTo = (params.get("installDateTo") || "").match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)?.[0] || "";
     const minRamGbRaw = Number(params.get("minRamGb"));
     const minRamGb = params.has("minRamGb") && Number.isFinite(minRamGbRaw)
       ? Math.min(4096, Math.max(0, minRamGbRaw)) : null;
@@ -41,6 +43,9 @@ export async function GET(request: Request) {
     if (architecture) { where.push("s.architecture=?"); args.push(architecture); }
     if (version) { where.push("COALESCE(s.version,'') LIKE ?"); args.push("%" + version + "%"); }
     if (outdated) where.push("s.is_outdated=1");
+    const installDateExpr = "CASE WHEN length(s.install_date)=8 THEN substr(s.install_date,1,4)||'-'||substr(s.install_date,5,2)||'-'||substr(s.install_date,7,2) ELSE substr(COALESCE(s.install_date,''),1,10) END";
+    if (installDateFrom) { where.push(installDateExpr + ">=?"); args.push(installDateFrom); }
+    if (installDateTo) { where.push(installDateExpr + "<=?"); args.push(installDateTo); }
     if (os) { where.push("COALESCE(c.os_version,'') LIKE ?"); args.push("%" + os + "%"); }
     if (minRamGb !== null) { where.push("COALESCE(c.ram_mb,0)>=?"); args.push(Math.round(minRamGb * 1024)); }
     if (subnet) {
