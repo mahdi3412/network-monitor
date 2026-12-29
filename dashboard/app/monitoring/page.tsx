@@ -12,7 +12,7 @@ function percent(used: number | null, total: number | null) {
   return used == null || total == null || total <= 0 ? null : Math.max(0, Math.min(100, used / total * 100));
 }
 function label(value: number | null, suffix = "%") { return value == null ? "—" : value.toFixed(1) + suffix; }
-function rate(value: number | null) {
+function bytesText(value: number | null) {\n  if (value == null) return "—";\n  const units = ["B", "KB", "MB", "GB", "TB"]; let n = value, i = 0;\n  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }\n  return n.toFixed(1) + " " + units[i];\n}\nfunction rate(value: number | null) {
   if (value == null) return "—";
   const units = ["B/s", "KB/s", "MB/s", "GB/s"]; let n = value, i = 0;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
@@ -108,7 +108,7 @@ export default function MonitoringPage() {
       <LineChart samples={samples} metric={s => s.cpu_percent} title="مصرف CPU (%)" color="#4d8df7" />
       <LineChart samples={samples} metric={s => percent(s.memory_used_bytes,s.memory_total_bytes)} title="مصرف RAM (%)" color="#13a88a" />
       <section className="card"><h3>آخرین نمونه‌ها</h3><div className="table-wrap"><table className="table"><thead><tr><th>زمان</th><th>CPU</th><th>RAM</th><th>دیسک آزاد</th><th>دریافت</th><th>ارسال</th></tr></thead><tbody>
-        {[...samples].reverse().slice(0,30).map((s,i)=><tr key={s.collected_at+i}><td>{dateLabel(s.collected_at)}</td><td>{label(s.cpu_percent)}</td><td>{label(percent(s.memory_used_bytes,s.memory_total_bytes))}</td><td>{s.disk_free_bytes == null ? "—" : rate(s.disk_free_bytes)}</td><td>{rate(s.net_rx_bytes_sec)}</td><td>{rate(s.net_tx_bytes_sec)}</td></tr>)}
+        {[...samples].reverse().slice(0,30).map((s,i)=><tr key={s.collected_at+i}><td>{dateLabel(s.collected_at)}</td><td>{label(s.cpu_percent)}</td><td>{label(percent(s.memory_used_bytes,s.memory_total_bytes))}</td><td>{bytesText(s.disk_free_bytes)}</td><td>{rate(s.net_rx_bytes_sec)}</td><td>{rate(s.net_tx_bytes_sec)}</td></tr>)}
       </tbody></table></div></section>
     </> : <section className="card"><p className="muted">برای این سیستم هنوز نمونه Telemetry دریافت نشده است. پس از نصب نسخه Agent دارای Telemetry و دریافت Heartbeat بعدی، شاخص‌ها در این صفحه ظاهر می‌شوند.</p></section>}
   </main>;
