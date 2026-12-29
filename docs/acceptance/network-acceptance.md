@@ -42,7 +42,7 @@ OIDهای استاندارد برای مقایسه مستقل با خروجی Da
 | Bridge FDB | BRIDGE-MIB: `1.3.6.1.2.1.17.4.3.1` |
 | VLANهای جاری | Q-BRIDGE-MIB: `1.3.6.1.2.1.17.7.1.4.2` |
 | LLDP Remote Neighbors | LLDP-MIB: `1.0.8802.1.1.2.1.4.1` |
-| CDP Neighbors (Cisco) | CISCO-CDP-MIB: `1.3.6.1.4.1.9.9.23.1.2.2.1` |
+| CDP Neighbors (Cisco) | CISCO-CDP-MIB: `1.3.6.1.4.1.9.9.23.1.2.1` |
 
 - نتیجه FDB را با جدول MAC همان سوئیچ و پورت فیزیکی واقعی مقایسه کنید.
 - MAC را همراه VLAN و Bridge Port بررسی کنید؛ یک MAC بدون VLAN/زمان مشاهده برای نگاشت قطعی کافی نیست.
