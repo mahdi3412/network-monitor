@@ -16,7 +16,6 @@ type NetworkEvent = {
   occurrence_count: number;
   resolved_at: string | null;
   suppressed_until: string | null;
-  resolved_at: string | null;
   updated_at: string | null;
   audit: {id:number;action:string;previous_status:string|null;new_status:string;actor:string;created_at:string}[];
 };
