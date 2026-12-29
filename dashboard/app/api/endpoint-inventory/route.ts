@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { all, initDb, transaction } from "../../../lib/db";
-import { cleanText, hasUsableInventory, normalizeCollectedAt, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
+import { cleanText, diffHardwareInventory, diffSoftwareInventory, hasUsableInventory, normalizeCollectedAt, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
 import { isOutdatedVersion, softwareCatalogKey } from "../../../lib/software-version";
 
 export const runtime = "nodejs";
@@ -38,6 +38,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "empty inventory snapshot rejected; existing inventory was preserved" }, { status: 422 });
     }
 
+    const previousInventory = type === "hardware"
+      ? await all<any>("SELECT component_type,component_key,name,manufacturer,model,serial_number,version,capacity_bytes,details_json FROM hardware_inventory WHERE agent_id=?", [agentId])
+      : await all<any>("SELECT name,version,publisher,architecture,install_location AS installLocation,source FROM software_inventory WHERE agent_id=?", [agentId]);
+    const changes = type === "hardware"
+      ? diffHardwareInventory(previousInventory, normalized)
+      : diffSoftwareInventory(previousInventory, normalized);
+
     const catalogRows = type === "software"
       ? await all<any>("SELECT name_key,publisher_key,latest_version FROM software_version_catalog")
       : [];
@@ -65,6 +72,18 @@ export async function POST(req: Request) {
             };
           })
         ];
+
+    if (type === "hardware") {
+      for (const change of changes) statements.push({
+        sql: "INSERT INTO hardware_change_history(agent_id,component_type,component_key,change_type,old_value_json,new_value_json,detected_at) VALUES(?,?,?,?,?,?,?)",
+        params: [agentId,change.type,change.key,change.changeType,change.oldValue?JSON.stringify(change.oldValue):null,change.newValue?JSON.stringify(change.newValue):null,collectedAt]
+      });
+    } else {
+      for (const change of changes) statements.push({
+        sql: "INSERT INTO software_change_history(agent_id,software_identity,change_type,software_name,old_version,new_version,old_value_json,new_value_json,detected_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        params: [agentId,change.key,change.changeType,change.name,change.oldVersion,change.newVersion,change.oldValue?JSON.stringify(change.oldValue):null,change.newValue?JSON.stringify(change.newValue):null,collectedAt]
+      });
+    }
 
     statements.push({
       sql: "INSERT INTO endpoint_inventory_syncs(agent_id,inventory_type,collected_at,item_count) VALUES(?,?,?,?) ON CONFLICT(agent_id,inventory_type) DO UPDATE SET collected_at=excluded.collected_at,item_count=excluded.item_count",
