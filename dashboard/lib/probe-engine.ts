@@ -8,6 +8,14 @@ const execFileAsync=promisify(execFile);
 type Target={id:number;name:string;kind:"tcp"|"icmp"|"dns";host:string;port:number|null;query_name:string|null;interval_seconds:number;timeout_ms:number};
 let running=false;
 let lastProbePruneAt=0;
+export function calculatePacketLoss(successCount:number,attempts=3){
+ const total=Math.max(1,Math.floor(attempts));
+ return Math.round((total-Math.max(0,Math.min(total,Math.floor(successCount))))/total*100);
+}
+export function hasSustainedProbeProblem(rows:Array<{success:number;packet_loss_percent:number|null}>) {
+ return rows.length===3&&(rows.every(row=>Number(row.success)===0)||rows.every(row=>Number(row.packet_loss_percent)>=50));
+}
+
 
 function tcpProbe(host:string,port:number,timeout:number):Promise<number>{
  return new Promise((resolve,reject)=>{
@@ -52,7 +60,7 @@ async function probeTarget(target:Target,now:Date){
   try{latencies.push(await attempt(target));}
   catch(error){errors.push(String(error instanceof Error?error.message:error).slice(0,160));}
  }
- const success=latencies.length>0,loss=Math.round((3-latencies.length)/3*100);
+ const success=latencies.length>0,loss=calculatePacketLoss(latencies.length,3);
  const latency=success?Math.round(latencies.reduce((a,b)=>a+b,0)/latencies.length*10)/10:null;
  const at=now.toISOString();
  await run("INSERT INTO monitoring_probe_results(target_id,checked_at,success,latency_ms,packet_loss_percent,error_message) VALUES(?,?,?,?,?,?)",
