@@ -69,3 +69,14 @@ test("software publisher SQL filter separates unknown, verified and unverified p
  assert.equal(sorted[0].publisher,"Mystery Vendor");
  db.close();
 });
+
+
+test("software inventory date filters have matching expression indexes",async()=>{
+ await initDb();
+ const indexes=await all<any>("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_software_install_date_normalized','idx_software_collected_date')");
+ assert.deepEqual(indexes.map(row=>row.name).sort(),["idx_software_collected_date","idx_software_install_date_normalized"]);
+ const installPlan=await all<any>("EXPLAIN QUERY PLAN SELECT agent_id FROM software_inventory WHERE (CASE WHEN length(install_date)=8 THEN substr(install_date,1,4)||'-'||substr(install_date,5,2)||'-'||substr(install_date,7,2) ELSE substr(COALESCE(install_date,''),1,10) END)>=?",["2026-01-01"]);
+ const collectedPlan=await all<any>("EXPLAIN QUERY PLAN SELECT agent_id FROM software_inventory WHERE substr(collected_at,1,10)>=?",["2026-01-01"]);
+ assert.ok(installPlan.some(row=>String(row.detail).includes("idx_software_install_date_normalized")));
+ assert.ok(collectedPlan.some(row=>String(row.detail).includes("idx_software_collected_date")));
+});
