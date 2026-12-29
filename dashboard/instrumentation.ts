@@ -1,4 +1,4 @@
-import { evaluateOfflineAgents } from "./lib/alert-engine";\nfunction isTrue(value: string | undefined): boolean {
+function isTrue(value: string | undefined): boolean {
   return ["1", "true", "yes", "on"].includes(
     String(value || "").toLowerCase()
   );
@@ -33,6 +33,7 @@ export async function register(): Promise<void> {
   let offlineAlertTimer: ReturnType<typeof setTimeout> | null = null;
   const triggerOfflineAlertEvaluation = async (): Promise<void> => {
     try {
+      const { evaluateOfflineAgents } = await import("./lib/alert-engine");
       await evaluateOfflineAgents();
     } catch (error) {
       console.error("[network-monitor] Offline alert evaluation failed:", error);
