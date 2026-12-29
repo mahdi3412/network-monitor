@@ -78,3 +78,19 @@ test("alert cooldown suppresses repeats until the configured boundary and handle
  assert.equal(isCooldownActive("1970-01-01T00:01:39.999Z",now,0),false);
  assert.equal(isCooldownActive(null,now,30),false);
 });
+
+
+test("default alert rules include offline, inventory, CPU, memory, disk and outdated Agent thresholds",async()=>{
+ await initDb();
+ const rows=await all<any>("SELECT rule_key,metric,operator,threshold,duration_seconds,enabled FROM alert_rules WHERE rule_key IN ('agent-offline-5m','inventory-stale-48h','cpu-high','memory-high','disk-low','agent-version-outdated')");
+ const byKey=new Map(rows.map(row=>[row.rule_key,row]));
+ assert.equal(byKey.get("agent-offline-5m")?.threshold,300);
+ assert.equal(byKey.get("inventory-stale-48h")?.threshold,48);
+ assert.equal(byKey.get("cpu-high")?.threshold,90);
+ assert.equal(byKey.get("memory-high")?.threshold,90);
+ assert.equal(byKey.get("disk-low")?.threshold,10);
+ assert.equal(byKey.get("agent-version-outdated")?.metric,"agent_version_outdated");
+ assert.equal(byKey.get("agent-version-outdated")?.threshold,1);
+ assert.equal(rows.length,6);
+ assert.ok(rows.every(row=>Number(row.enabled)===1));
+});
