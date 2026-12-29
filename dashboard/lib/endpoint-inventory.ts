@@ -78,3 +78,45 @@ export function normalizeSoftware(items: unknown[], collectedAt: string) {
 export function hasUsableInventory(items: unknown[]) {
   return Array.isArray(items) && items.length > 0;
 }
+
+export function diffHardwareInventory(previous: any[], next: any[]) {
+  if (!previous.length) return [];
+  const before = new Map(previous.map((row:any) => [String(row.component_key), {
+    type:row.component_type,key:row.component_key,name:row.name,manufacturer:row.manufacturer,
+    model:row.model,serial:row.serial_number,version:row.version,capacity:row.capacity_bytes,details:row.details_json
+  }]));
+  const after = new Map(next.map((row:any) => [String(row.key), {
+    type:row.type,key:row.key,name:row.name,manufacturer:row.manufacturer,
+    model:row.model,serial:row.serial,version:row.version,capacity:row.capacity,details:row.details
+  }]));
+  const changes:any[]=[];
+  for(const [key,value] of after) {
+    const old=before.get(key);
+    if(!old) changes.push({key,type:value.type,changeType:"added",oldValue:null,newValue:value});
+    else if(JSON.stringify(old)!==JSON.stringify(value)) changes.push({key,type:value.type,changeType:"changed",oldValue:old,newValue:value});
+  }
+  for(const [key,value] of before) if(!after.has(key)) changes.push({key,type:value.type,changeType:"removed",oldValue:value,newValue:null});
+  return changes;
+}
+
+export function diffSoftwareInventory(previous: any[], next: any[]) {
+  if (!previous.length) return [];
+  const identity=(row:any)=>[
+    String(row.name??"").trim().toLocaleLowerCase("en-US"),
+    String(row.publisher??"").trim().toLocaleLowerCase("en-US"),
+    String(row.architecture??"").trim().toLocaleLowerCase("en-US")
+  ].join("|");
+  const before=new Map(previous.map((row:any)=>[identity(row),row]));
+  const after=new Map(next.map((row:any)=>[identity(row),row]));
+  const changes:any[]=[];
+  for(const [key,value] of after) {
+    const old=before.get(key);
+    if(!old) changes.push({key,name:value.name,changeType:"installed",oldValue:null,newValue:value,oldVersion:null,newVersion:value.version});
+    else if(String(old.version??"")!==String(value.version??"")) changes.push({key,name:value.name,changeType:"version_changed",oldValue:old,newValue:value,oldVersion:old.version,newVersion:value.version});
+    else if(String(old.installLocation??"")!==String(value.installLocation??"")||String(old.source??"")!==String(value.source??""))
+      changes.push({key,name:value.name,changeType:"changed",oldValue:old,newValue:value,oldVersion:old.version,newVersion:value.version});
+  }
+  for(const [key,value] of before) if(!after.has(key))
+    changes.push({key,name:value.name,changeType:"uninstalled",oldValue:value,newValue:null,oldVersion:value.version,newVersion:null});
+  return changes;
+}
