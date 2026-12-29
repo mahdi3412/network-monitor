@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 type Client = { agent_id: string; hostname: string | null; ip: string | null; last_seen: string };
 type Sample = {
   collected_at: string; cpu_percent: number | null; memory_total_bytes: number | null; memory_used_bytes: number | null;
-  disk_total_bytes: number | null; disk_free_bytes: number | null; net_rx_bytes_sec: number | null; net_tx_bytes_sec: number | null;
+  disk_total_bytes: number | null; disk_free_bytes: number | null; disk_health: string | null; net_rx_bytes_sec: number | null; net_tx_bytes_sec: number | null;
   latency_ms: number | null; packet_loss_percent: number | null;
 };
 function percent(used: number | null, total: number | null) {
@@ -28,7 +28,7 @@ function dateLabel(value: string) { const d = new Date(value); return Number.isF
 function LineChart({ samples, metric, title, color }: { samples: Sample[]; metric: (s: Sample) => number | null; title: string; color: string }) {
   const values = samples.map(metric).filter((v): v is number => v != null && Number.isFinite(v));
   if (values.length < 2) return <div className="card"><h3>{title}</h3><p className="muted">برای رسم نمودار حداقل دو نمونه معتبر لازم است.</p></div>;
-  const min = Math.min(0, ...values), max = Math.max(100, ...values), range = Math.max(1, max - min);
+  const min = Math.min(0, ...values), max = Math.max(...values), range = Math.max(1, max - min);
   const coords = samples.map((s, i) => { const v = metric(s); return v == null ? null : [24 + i * 652 / Math.max(1, samples.length - 1), 142 - (v - min) / range * 118] as const; });
   const segments: string[] = []; let current: string[] = [];
   for (const point of coords) { if (!point) { if (current.length) segments.push(current.join(" ")); current = []; } else current.push(point.join(",")); }
@@ -107,14 +107,18 @@ export default function MonitoringPage() {
       <div className="card"><span className="muted">مصرف RAM</span><div className="stat">{label(metrics.memory)}</div></div>
       <div className="card"><span className="muted">مصرف دیسک سیستم</span><div className="stat">{label(metrics.disk)}</div></div>
       <div className="card"><span className="muted">Latency آخرین Heartbeat</span><div className="stat">{latest?.latency_ms == null ? "—" : label(latest.latency_ms," ms")}</div></div>
+      <div className="card"><span className="muted">سلامت دیسک</span><div className="stat">{latest?.disk_health || "نامشخص / پشتیبانی‌نشده"}</div></div>
       <div className="card"><span className="muted">دریافت شبکه</span><div className="stat">{rate(latest?.net_rx_bytes_sec ?? null)}</div></div>
       <div className="card"><span className="muted">ارسال شبکه</span><div className="stat">{rate(latest?.net_tx_bytes_sec ?? null)}</div></div>
     </section>
     {samples.length ? <>
       <LineChart samples={samples} metric={s => s.cpu_percent} title="مصرف CPU (%)" color="#4d8df7" />
       <LineChart samples={samples} metric={s => percent(s.memory_used_bytes,s.memory_total_bytes)} title="مصرف RAM (%)" color="#13a88a" />
-      <section className="card"><h3>آخرین نمونه‌ها</h3><div className="table-wrap"><table className="table"><thead><tr><th>زمان</th><th>CPU</th><th>RAM</th><th>دیسک آزاد</th><th>دریافت</th><th>ارسال</th></tr></thead><tbody>
-        {[...samples].reverse().slice(0,30).map((s,i)=><tr key={s.collected_at+i}><td>{dateLabel(s.collected_at)}</td><td>{label(s.cpu_percent)}</td><td>{label(percent(s.memory_used_bytes,s.memory_total_bytes))}</td><td>{bytesText(s.disk_free_bytes)}</td><td>{rate(s.net_rx_bytes_sec)}</td><td>{rate(s.net_tx_bytes_sec)}</td></tr>)}
+      <LineChart samples={samples} metric={s => percent(s.disk_total_bytes != null && s.disk_free_bytes != null ? s.disk_total_bytes-s.disk_free_bytes : null,s.disk_total_bytes)} title="مصرف دیسک (%)" color="#d58a32" />
+      <LineChart samples={samples} metric={s => s.net_rx_bytes_sec == null ? null : s.net_rx_bytes_sec/1024} title="دریافت شبکه (KB/s)" color="#7b67c7" />
+      <LineChart samples={samples} metric={s => s.net_tx_bytes_sec == null ? null : s.net_tx_bytes_sec/1024} title="ارسال شبکه (KB/s)" color="#b45c83" />
+      <section className="card"><h3>آخرین نمونه‌ها</h3><div className="table-wrap"><table className="table"><thead><tr><th>زمان</th><th>CPU</th><th>RAM</th><th>دیسک آزاد</th><th>سلامت دیسک</th><th>دریافت</th><th>ارسال</th></tr></thead><tbody>
+        {[...samples].reverse().slice(0,30).map((s,i)=><tr key={s.collected_at+i}><td>{dateLabel(s.collected_at)}</td><td>{label(s.cpu_percent)}</td><td>{label(percent(s.memory_used_bytes,s.memory_total_bytes))}</td><td>{bytesText(s.disk_free_bytes)}</td><td>{s.disk_health||"—"}</td><td>{rate(s.net_rx_bytes_sec)}</td><td>{rate(s.net_tx_bytes_sec)}</td></tr>)}
       </tbody></table></div></section>
     </> : <section className="card"><p className="muted">برای این سیستم هنوز نمونه Telemetry دریافت نشده است. پس از نصب نسخه Agent دارای Telemetry و دریافت Heartbeat بعدی، شاخص‌ها در این صفحه ظاهر می‌شوند.</p></section>}
   </main>;
