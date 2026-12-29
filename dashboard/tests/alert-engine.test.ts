@@ -25,6 +25,8 @@ test("alert operators: boundaries are deterministic and unsupported operators fa
 
 test("changing an alert rule resolves and audits its active event state", async () => {
   await initDb();
+  const ruleColumns=await all<{name:string}>("PRAGMA table_info(alert_rules)");
+  assert.ok(ruleColumns.some(column=>column.name==="cooldown_seconds"));
   const now=new Date().toISOString();
   const ruleId=await runWithId(
     "INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
