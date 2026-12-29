@@ -3,6 +3,9 @@
 import {useCallback,useEffect,useState} from "react";
 type Rule={id:number;rule_key:string;name:string;metric:string;operator:string;threshold:number;duration_seconds:number;severity:string;enabled:number;scope_json?:string;};
 const metrics=[["cpu_percent","مصرف CPU (%)"],["memory_percent","مصرف RAM (%)"],["disk_free_percent","فضای آزاد دیسک (%)"],["agent_offline_seconds","مدت آفلاین بودن (ثانیه)"],["inventory_stale_hours","قدمت Inventory (ساعت)"]];
+function scopeLabel(value?:string){
+ try{const scope=JSON.parse(value||"{}");const parts=[];if(Array.isArray(scope.agentIds)&&scope.agentIds.length)parts.push("Agent: "+scope.agentIds.length);if(Array.isArray(scope.subnets)&&scope.subnets.length)parts.push("Subnet: "+scope.subnets.join(", "));return parts.join(" · ")||"همه Endpointها";}catch{return "محدوده نامعتبر";}
+}
 export default function AlertRulesPage(){
  const [rules,setRules]=useState<Rule[]>([]);const [name,setName]=useState("");const [metric,setMetric]=useState("cpu_percent");const [operator,setOperator]=useState(">");const [threshold,setThreshold]=useState("90");const [duration,setDuration]=useState("300");const [severity,setSeverity]=useState("warning");const [enabled,setEnabled]=useState(true);const [scopeAgentIds,setScopeAgentIds]=useState("");const [scopeSubnets,setScopeSubnets]=useState("");const [editingId,setEditingId]=useState<number|null>(null);const [loading,setLoading]=useState(false);const [error,setError]=useState("");
  const load=useCallback(async()=>{try{const r=await fetch("/api/alert-rules",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"دریافت قوانین ناموفق بود");setRules(d.rules||[]);}catch(e){setError(e instanceof Error?e.message:"خطا");}},[]);
@@ -27,9 +30,9 @@ export default function AlertRulesPage(){
    <button className="refresh" disabled={loading}>{loading?"در حال ذخیره…":editingId?"ذخیره تغییرات":"افزودن قانون"}</button>
    {editingId&&<button type="button" className="tab" onClick={reset}>انصراف</button>}
   </form></section>
-  <section className="card"><h2>قوانین تعریف‌شده ({rules.length})</h2><div className="table-wrap"><table className="table"><thead><tr><th>نام</th><th>شاخص</th><th>شرط</th><th>مدت</th><th>شدت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
-   {rules.map(r=><tr key={r.id}><td>{r.name}</td><td>{metrics.find(x=>x[0]===r.metric)?.[1]||r.metric}</td><td>{r.operator} {r.threshold}</td><td>{r.duration_seconds} ثانیه</td><td>{r.severity}</td><td>{r.enabled?"فعال":"غیرفعال"}</td><td><div className="filters"><button className="tab" onClick={()=>edit(r)}>ویرایش</button>{r.enabled&&<button className="tab" onClick={()=>disable(r.id)}>غیرفعال‌سازی</button>}</div></td></tr>)}
-   {!rules.length&&<tr><td colSpan={7} className="muted">هنوز قانونی تعریف نشده است.</td></tr>}
+  <section className="card"><h2>قوانین تعریف‌شده ({rules.length})</h2><div className="table-wrap"><table className="table"><thead><tr><th>نام</th><th>شاخص</th><th>شرط</th><th>مدت</th><th>شدت</th><th>محدوده</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+   {rules.map(r=><tr key={r.id}><td>{r.name}</td><td>{metrics.find(x=>x[0]===r.metric)?.[1]||r.metric}</td><td>{r.operator} {r.threshold}</td><td>{r.duration_seconds} ثانیه</td><td>{r.severity}</td><td>{scopeLabel(r.scope_json)}</td><td>{r.enabled?"فعال":"غیرفعال"}</td><td><div className="filters"><button className="tab" onClick={()=>edit(r)}>ویرایش</button>{r.enabled&&<button className="tab" onClick={()=>disable(r.id)}>غیرفعال‌سازی</button>}</div></td></tr>)}
+   {!rules.length&&<tr><td colSpan={8} className="muted">هنوز قانونی تعریف نشده است.</td></tr>}
   </tbody></table></div></section>
  </main>;
 }
