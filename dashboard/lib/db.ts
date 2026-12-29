@@ -258,12 +258,15 @@ export function initDb(): Promise<void> {
     operator TEXT NOT NULL,
     threshold REAL NOT NULL,
     duration_seconds INTEGER NOT NULL DEFAULT 0,
+    cooldown_seconds INTEGER NOT NULL DEFAULT 0,
     severity TEXT NOT NULL DEFAULT 'warning',
     enabled INTEGER NOT NULL DEFAULT 1,
     scope_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  const alertCooldownColumns = await rawAll<any>("PRAGMA table_info(alert_rules)");
+  if (!alertCooldownColumns.some((column) => column.name === "cooldown_seconds")) await rawRun("ALTER TABLE alert_rules ADD COLUMN cooldown_seconds INTEGER NOT NULL DEFAULT 0");
   const defaultRuleTime = new Date().toISOString();
   await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     ["agent-offline-5m","Agent بیش از ۵ دقیقه آفلاین","agent_offline_seconds",">",300,0,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
