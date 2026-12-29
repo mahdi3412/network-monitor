@@ -61,12 +61,12 @@ export async function GET(request: Request) {
       const lines = [headers.map(csvCell).join(",")];
       // Export is deliberately capped to avoid unbounded memory usage.
       const exportRows = await all<any>(
-        "SELECT s.agent_id,c.hostname,c.ip,c.os_version,c.ram_mb,s.name,s.version,s.publisher,s.architecture,s.install_date,s.install_location,s.source,s.collected_at" +
+        "SELECT s.agent_id,c.hostname,c.ip,c.os_version,c.ram_mb,s.name,s.version,s.latest_version,s.is_outdated,s.publisher,s.architecture,s.install_date,s.install_location,s.source,s.collected_at" +
         from + clause + " ORDER BY lower(s.name),lower(COALESCE(s.version,'')),lower(c.hostname) LIMIT 20000",
         args
       );
       for (const row of exportRows) lines.push([
-        row.agent_id,row.hostname,row.ip,row.os_version,row.ram_mb,row.name,row.version,row.publisher,
+        row.agent_id,row.hostname,row.ip,row.os_version,row.ram_mb,row.name,row.version,row.latest_version,row.is_outdated,row.publisher,
         row.architecture,row.install_date,row.install_location,row.source,row.collected_at
       ].map(csvCell).join(","));
       return new NextResponse("\uFEFF" + lines.join("\r\n"), {
