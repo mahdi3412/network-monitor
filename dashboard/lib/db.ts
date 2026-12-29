@@ -281,6 +281,10 @@ export function initDb(): Promise<void> {
     ["disk-low","فضای آزاد دیسک کمتر از ۱۰٪","disk_free_percent","<",10,60,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
   await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     ["agent-version-outdated","نسخه Agent پایین‌تر از حداقل پشتیبانی‌شده","agent_version_outdated","=",1,0,"warning",1,"{}",defaultRuleTime,defaultRuleTime]);
+  await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ["latency-high","تأخیر شبکه بیش از ۲۵۰ میلی‌ثانیه","latency_ms",">",250,180,"warning",1,"{}",defaultRuleTime,defaultRuleTime]);
+  await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ["packet-loss-high","Packet loss بیش از ۵٪","packet_loss_percent",">",5,180,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
   await rawRun(`CREATE TABLE IF NOT EXISTS network_event_audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id INTEGER NOT NULL,
