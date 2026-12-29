@@ -77,15 +77,15 @@ export async function evaluateMonitoringTargets(now=new Date()){
  running=true;
  try{
   await initDb();
-  const targets=await all<Target>("SELECT id,name,kind,host,port,query_name,interval_seconds,timeout_ms FROM monitoring_targets WHERE enabled=1 ORDER BY id LIMIT 100");
+  const targets=await all<Target>("SELECT id,name,kind,host,port,query_name,interval_seconds,timeout_ms FROM monitoring_targets WHERE enabled=1 ORDER BY id LIMIT 20");
   const due:Target[]=[];
   for(const target of targets){
    const last=await all<any>("SELECT checked_at FROM monitoring_probe_results WHERE target_id=? ORDER BY checked_at DESC LIMIT 1",[target.id]);
    const lastAt=last[0]?.checked_at?new Date(last[0].checked_at).getTime():0;
    if(!lastAt||now.getTime()-lastAt>=Math.max(15,Number(target.interval_seconds)||60)*1000)due.push(target);
   }
-  for(let i=0;i<due.length;i+=5){
-   await Promise.all(due.slice(i,i+5).map(target=>probeTarget(target,now).catch(error=>console.error("probe target failed",target.id,error))));
+  for(let i=0;i<due.length;i+=10){
+   await Promise.all(due.slice(i,i+10).map(target=>probeTarget(target,now).catch(error=>console.error("probe target failed",target.id,error))));
   }
   if(now.getTime()-lastProbePruneAt>=60*60*1000){
    lastProbePruneAt=now.getTime();
