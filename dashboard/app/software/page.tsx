@@ -1,0 +1,108 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type SoftwareRow = {
+  agent_id: string; hostname: string | null; ip: string | null; os_version: string | null;
+  ram_mb: number | null; name: string; version: string | null; publisher: string | null;
+  architecture: string | null; install_date: string | null; install_location: string | null;
+  source: string | null; collected_at: string;
+};
+type Result = { items: SoftwareRow[]; total: number; page: number; pageSize: number; pages: number };
+
+function dateLabel(value: string) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString("fa-IR") : "—";
+}
+
+export default function SoftwareInventoryPage() {
+  const [query, setQuery] = useState("");
+  const [publisher, setPublisher] = useState("");
+  const [architecture, setArchitecture] = useState("");
+  const [os, setOs] = useState("");
+  const [subnet, setSubnet] = useState("");
+  const [version, setVersion] = useState("");
+  const [minRamGb, setMinRamGb] = useState("");
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<Result | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const params = useMemo(() => {
+    const p = new URLSearchParams();
+    if (query.trim()) p.set("q", query.trim());
+    if (publisher) p.set("publisher", publisher);
+    if (architecture) p.set("architecture", architecture);
+    if (os.trim()) p.set("os", os.trim());
+    if (subnet.trim()) p.set("subnet", subnet.trim());
+    if (version.trim()) p.set("version", version.trim());
+    if (minRamGb.trim()) p.set("minRamGb", minRamGb);
+    p.set("page", String(page));
+    p.set("pageSize", "50");
+    return p;
+  }, [query, publisher, architecture, os, subnet, version, minRamGb, page]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/software?" + params.toString(), { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || "دریافت موجودی نرم‌افزار ناموفق بود.");
+      setResult(data);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "خطای نامشخص");
+    } finally { setLoading(false); }
+  }, [params]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, 250);
+    return () => clearTimeout(timer);
+  }, [load]);
+
+  function reset() {
+    setQuery(""); setPublisher(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setPage(1);
+  }
+  const exportParams = new URLSearchParams(params);
+  exportParams.set("format", "csv");
+
+  return (
+    <main className="page-shell">
+      <div className="page-heading">
+        <div><div className="eyebrow">ASSET MANAGEMENT</div><h1>موجودی نرم‌افزار سازمان</h1>
+          <p className="muted">جستجو و فیلتر روی دیتابیس سرور انجام می‌شود؛ تمام اطلاعات Endpoint به مرورگر منتقل نمی‌شود.</p></div>
+        <a className="refresh" href={"/api/software?" + exportParams.toString()}>خروجی CSV</a>
+      </div>
+      <section className="card">
+        <div className="inventory-filters">
+          <input value={query} onChange={e => {setQuery(e.target.value);setPage(1);}} placeholder="نام نرم‌افزار، نسخه، ناشر، نام سیستم یا IP" aria-label="جستجوی نرم‌افزار" />
+          <input value={version} onChange={e => {setVersion(e.target.value);setPage(1);}} placeholder="نسخه شامل..." aria-label="فیلتر نسخه" />
+          <input value={publisher} onChange={e => {setPublisher(e.target.value);setPage(1);}} placeholder="ناشر دقیق یا __unknown__" aria-label="فیلتر ناشر" />
+          <select value={architecture} onChange={e => {setArchitecture(e.target.value);setPage(1);}}>
+            <option value="">همه معماری‌ها</option><option value="x64-or-native">x64 / Native</option><option value="x86">x86</option><option value="arm64">ARM64</option>
+          </select>
+          <input value={os} onChange={e => {setOs(e.target.value);setPage(1);}} placeholder="سیستم‌عامل شامل..." aria-label="فیلتر سیستم‌عامل" />
+          <input value={minRamGb} onChange={e => {setMinRamGb(e.target.value);setPage(1);}} type="number" min="0" max="4096" placeholder="حداقل RAM (GB)" aria-label="حداقل RAM" />
+          <input value={subnet} onChange={e => {setSubnet(e.target.value);setPage(1);}} placeholder="Subnet دقیق، مانند 192.168.1.0/24" aria-label="فیلتر Subnet" />
+          <button className="refresh" onClick={reset}>پاک‌کردن فیلترها</button>
+        </div>
+        <div className="events-toolbar"><strong>{(result?.total ?? 0).toLocaleString("fa-IR")} نتیجه</strong><span className="muted">{loading ? "در حال جستجو…" : "فیلتر سمت سرور فعال است"}</span></div>
+        {error && <p className="range-message">{error}</p>}
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>نرم‌افزار</th><th>نسخه</th><th>ناشر</th><th>سیستم</th><th>IP</th><th>سیستم‌عامل</th><th>RAM</th><th>معماری</th><th>تاریخ نصب</th><th>آخرین جمع‌آوری</th></tr></thead>
+          <tbody>{(result?.items || []).map((row, i) => <tr key={row.agent_id + "|" + row.name + "|" + i}>
+            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td>
+            <td><a href={"/clients/" + encodeURIComponent(row.agent_id)}>{row.hostname || row.agent_id}</a></td><td dir="ltr">{row.ip || "—"}</td>
+            <td>{row.os_version || "—"}</td><td>{row.ram_mb == null ? "—" : (row.ram_mb / 1024).toFixed(1) + " GB"}</td>
+            <td>{row.architecture || "—"}</td><td>{row.install_date || "—"}</td><td>{dateLabel(row.collected_at)}</td>
+          </tr>)}
+          {!result?.items?.length && <tr><td colSpan={10} className="muted">{loading ? "در حال بارگذاری…" : "موردی پیدا نشد."}</td></tr>}</tbody>
+        </table></div>
+        <div className="events-toolbar">
+          <span className="muted">صفحه {page} از {result?.pages ?? 1}</span>
+          <div className="filters"><button className="tab" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>قبلی</button>
+            <button className="tab" disabled={page >= (result?.pages ?? 1)} onClick={() => setPage(p => p + 1)}>بعدی</button></div>
+        </div>
+      </section>
+    </main>
+  );
+}
