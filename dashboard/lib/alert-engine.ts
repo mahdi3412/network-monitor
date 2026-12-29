@@ -1,4 +1,4 @@
-import { all, run, runWithId } from "./db";
+import { all, initDb, run, runWithId } from "./db";
 
 type MetricSnapshot = {
   cpuPercent?: number | null;
@@ -76,4 +76,54 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     }
     await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,agentId]);
   }
+}
+
+let offlineEvaluationRunning = false;
+export async function evaluateOfflineAgents(now = new Date()) {
+  if (offlineEvaluationRunning) return;
+  offlineEvaluationRunning = true;
+  try {
+    await initDb();
+    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1 AND metric='agent_offline_seconds'");
+    if (!rules.length) return;
+    const clients = await all<any>("SELECT agent_id,ip,last_seen FROM clients");
+    const nowIso=now.toISOString(), nowMs=now.getTime();
+    for (const rule of rules) {
+      for (const client of clients) {
+        const lastSeenMs = new Date(client.last_seen).getTime();
+        const value = Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null;
+        if (value == null) continue;
+        const matches=matchesRule(value,rule.operator,Number(rule.threshold));
+        const states=await all<any>("SELECT triggered_since,event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=? LIMIT 1",[rule.id,client.agent_id]);
+        const state=states[0];
+        if(!matches) {
+          if(state) {
+            if(state.event_id) await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=? AND status<>'Resolved'",[nowIso,nowIso,state.event_id]);
+            await run("DELETE FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[rule.id,client.agent_id]);
+          }
+          continue;
+        }
+        if(!state) {
+          await run("INSERT OR IGNORE INTO alert_rule_states(rule_id,agent_id,triggered_since,event_id,updated_at) VALUES(?,?,?,NULL,?)",[rule.id,client.agent_id,nowIso,nowIso]);
+          continue;
+        }
+        const triggeredMs=new Date(state.triggered_since).getTime();
+        if(!Number.isFinite(triggeredMs)||nowMs-triggeredMs<Math.max(0,Number(rule.duration_seconds)||0)*1000) continue;
+        if(state.event_id) {
+          const current=await all<any>("SELECT status,suppressed_until FROM network_events WHERE id=? LIMIT 1",[state.event_id]);
+          if(current.length&&current[0].status==="Suppressed"&&current[0].suppressed_until&&new Date(current[0].suppressed_until).getTime()<=nowMs)
+            await run("UPDATE network_events SET status='New',suppressed_until=NULL,updated_at=? WHERE id=?",[nowIso,state.event_id]);
+          continue;
+        }
+        const dedupeKey="rule:"+rule.rule_key+":"+client.agent_id;
+        const existing=await all<any>("SELECT id FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupeKey]);
+        let eventId=existing[0]?.id?Number(existing[0].id):0;
+        if(!eventId) eventId=await runWithId(
+          "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
+          ["rule:"+rule.rule_key,rule.severity,rule.name,`مدت عدم دریافت Heartbeat از آستانه ${rule.threshold} ثانیه عبور کرده است. آخرین مشاهده: ${client.last_seen}`,client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
+        );
+        await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,client.agent_id]);
+      }
+    }
+  } finally { offlineEvaluationRunning = false; }
 }
