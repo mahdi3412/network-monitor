@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { all, initDb, transaction } from "../../../lib/db";
 import { cleanText, hasUsableInventory, normalizeCollectedAt, normalizeHardware, normalizeSoftware, validAgentKey } from "../../../lib/endpoint-inventory";
+import { isOutdatedVersion, softwareCatalogKey } from "../../../lib/software-version";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "empty inventory snapshot rejected; existing inventory was preserved" }, { status: 422 });
     }
 
+    const catalogRows = type === "software"
+      ? await all<any>("SELECT name_key,publisher_key,latest_version FROM software_version_catalog")
+      : [];
+    const latestVersions = new Map<string,string>(catalogRows.map((row:any) => [
+      softwareCatalogKey(row.name_key,row.publisher_key), String(row.latest_version)
+    ]));
+
     const statements: Array<{ sql: string; params: any[] }> = type === "hardware"
       ? [
           { sql: "DELETE FROM hardware_inventory WHERE agent_id=?", params: [agentId] },
@@ -47,10 +55,14 @@ export async function POST(req: Request) {
         ]
       : [
           { sql: "DELETE FROM software_inventory WHERE agent_id=?", params: [agentId] },
-          ...normalized.map((item: any) => ({
-            sql: "INSERT INTO software_inventory(agent_id,software_key,name,version,publisher,install_date,architecture,install_location,source,collected_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            params: [agentId,item.key,item.name,item.version,item.publisher,item.installDate,item.architecture,item.installLocation,item.source,collectedAt,collectedAt]
-          }))
+          ...normalized.map((item: any) => {
+            const latestVersion = latestVersions.get(softwareCatalogKey(item.name,item.publisher)) || null;
+            const outdated = latestVersion ? isOutdatedVersion(item.version,latestVersion) === true : false;
+            return {
+              sql: "INSERT INTO software_inventory(agent_id,software_key,name,version,publisher,install_date,architecture,install_location,source,latest_version,is_outdated,collected_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              params: [agentId,item.key,item.name,item.version,item.publisher,item.installDate,item.architecture,item.installLocation,item.source,latestVersion,outdated?1:0,collectedAt,collectedAt]
+            };
+          })
         ];
 
     statements.push({
