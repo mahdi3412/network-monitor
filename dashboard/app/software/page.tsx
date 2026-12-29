@@ -24,6 +24,8 @@ export default function SoftwareInventoryPage() {
   const [version, setVersion] = useState("");
   const [minRamGb, setMinRamGb] = useState("");
   const [outdated, setOutdated] = useState(false);
+  const [installDateFrom,setInstallDateFrom] = useState("");
+  const [installDateTo,setInstallDateTo] = useState("");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
@@ -38,10 +40,12 @@ export default function SoftwareInventoryPage() {
     if (version.trim()) p.set("version", version.trim());
     if (minRamGb.trim()) p.set("minRamGb", minRamGb);
     if (outdated) p.set("outdated", "1");
+    if (installDateFrom) p.set("installDateFrom",installDateFrom);
+    if (installDateTo) p.set("installDateTo",installDateTo);
     p.set("page", String(page));
     p.set("pageSize", "50");
     return p;
-  }, [query, publisher, architecture, os, subnet, version, minRamGb, outdated, page]);
+  }, [query, publisher, architecture, os, subnet, version, minRamGb, outdated, installDateFrom, installDateTo, page]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,7 +66,7 @@ export default function SoftwareInventoryPage() {
   }, [load]);
 
   function reset() {
-    setQuery(""); setPublisher(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setOutdated(false); setPage(1);
+    setQuery(""); setPublisher(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setOutdated(false); setInstallDateFrom(""); setInstallDateTo(""); setPage(1);
   }
   const exportParams = new URLSearchParams(params);
   exportParams.set("format", "csv");
@@ -86,6 +90,8 @@ export default function SoftwareInventoryPage() {
           <input value={minRamGb} onChange={e => {setMinRamGb(e.target.value);setPage(1);}} type="number" min="0" max="4096" placeholder="حداقل RAM (GB)" aria-label="حداقل RAM" />
           <label><input type="checkbox" checked={outdated} onChange={e=>{setOutdated(e.target.checked);setPage(1);}}/> فقط نسخه‌های قدیمی</label>
           <input value={subnet} onChange={e => {setSubnet(e.target.value);setPage(1);}} placeholder="Subnet دقیق، مانند 192.168.1.0/24" aria-label="فیلتر Subnet" />
+          <label>نصب از <input type="date" value={installDateFrom} onChange={e=>{setInstallDateFrom(e.target.value);setPage(1);}} /></label>
+          <label>نصب تا <input type="date" value={installDateTo} onChange={e=>{setInstallDateTo(e.target.value);setPage(1);}} /></label>
           <button className="refresh" onClick={reset}>پاک‌کردن فیلترها</button>
         </div>
         <div className="events-toolbar"><strong>{(result?.total ?? 0).toLocaleString("fa-IR")} نتیجه</strong><span className="muted">{loading ? "در حال جستجو…" : "فیلتر سمت سرور فعال است"}</span></div>
