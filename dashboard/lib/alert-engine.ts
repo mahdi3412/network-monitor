@@ -84,6 +84,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
         "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
         ["rule:"+rule.rule_key,rule.severity,rule.name,`شرط ${rule.metric} ${rule.operator} ${rule.threshold} برقرار مانده است. مقدار فعلی: ${value.toFixed(1)}`,agentId,ip,nowIso,dedupeKey,nowIso]
       );
+      await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
     }
     await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,agentId]);
   }
@@ -139,6 +140,7 @@ export async function evaluateScheduledRules(now = new Date()) {
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
           ["rule:"+rule.rule_key,rule.severity,rule.name,rule.metric === "agent_offline_seconds" ? "مدت عدم دریافت Heartbeat از آستانه " + rule.threshold + " ثانیه عبور کرده است. آخرین مشاهده: " + client.last_seen : "زمان به‌روزرسانی Inventory از آستانه " + rule.threshold + " ساعت عبور کرده است. آخرین جمع‌آوری: " + (inventoryTime || "ثبت نشده"),client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
         );
+        await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
         await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,client.agent_id]);
       }
     }
