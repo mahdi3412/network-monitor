@@ -33,15 +33,15 @@ export async function register(): Promise<void> {
   let offlineAlertTimer: ReturnType<typeof setTimeout> | null = null;
   const triggerOfflineAlertEvaluation = async (): Promise<void> => {
     try {
-      const { evaluateOfflineAgents } = await import("./lib/alert-engine");
+      const { evaluateScheduledRules } = await import("./lib/alert-engine");
       await evaluateOfflineAgents();
     } catch (error) {
-      console.error("[network-monitor] Offline alert evaluation failed:", error);
+      console.error("[network-monitor] Scheduled alert evaluation failed:", error);
     } finally {
       offlineAlertTimer = setTimeout(triggerOfflineAlertEvaluation, 30_000);
     }
   };
-  console.log("[network-monitor] Offline alert evaluator scheduled every 30 seconds.");
+  console.log("[network-monitor] Alert evaluator scheduled every 30 seconds.");
   offlineAlertTimer = setTimeout(triggerOfflineAlertEvaluation, 30_000);
 
   const port = Number(process.env.PORT || 3000);
