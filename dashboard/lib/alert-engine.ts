@@ -75,6 +75,8 @@ type MetricSnapshot = {
   memoryUsedBytes?: number | null;
   diskTotalBytes?: number | null;
   diskFreeBytes?: number | null;
+  latencyMs?: number | null;
+  packetLossPercent?: number | null;
 };
 type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; cooldown_seconds:number; severity:string; scope_json?:string };
 
@@ -87,6 +89,11 @@ export function metricValue(rule: Pick<Rule,"metric">, snapshot: MetricSnapshot)
   if (rule.metric === "disk_free_percent") {
     const total=finite(snapshot.diskTotalBytes), free=finite(snapshot.diskFreeBytes);
     return total == null || free == null || total <= 0 ? null : Math.max(0,Math.min(100,free/total*100));
+  }
+  if (rule.metric === "latency_ms") return finite(snapshot.latencyMs);
+  if (rule.metric === "packet_loss_percent") {
+    const loss=finite(snapshot.packetLossPercent);
+    return loss == null ? null : Math.max(0,Math.min(100,loss));
   }
   return null;
 }

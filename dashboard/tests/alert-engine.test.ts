@@ -7,6 +7,10 @@ test("alert metrics: calculate RAM and disk percentages only from complete sampl
   assert.equal(metricValue({metric:"cpu_percent"},{cpuPercent:91.2}),91.2);
   assert.equal(metricValue({metric:"memory_percent"},{memoryTotalBytes:1600,memoryUsedBytes:1200}),75);
   assert.equal(metricValue({metric:"disk_free_percent"},{diskTotalBytes:1000,diskFreeBytes:90}),9);
+  assert.equal(metricValue({metric:"latency_ms"},{latencyMs:280}),280);
+  assert.equal(metricValue({metric:"packet_loss_percent"},{packetLossPercent:6.5}),6.5);
+  assert.equal(metricValue({metric:"packet_loss_percent"},{packetLossPercent:120}),100);
+  assert.equal(metricValue({metric:"latency_ms"},{latencyMs:null}),null);
   assert.equal(metricValue({metric:"memory_percent"},{memoryTotalBytes:0,memoryUsedBytes:10}),null);
   assert.equal(metricValue({metric:"disk_free_percent"},{diskTotalBytes:1000}),null);
   assert.equal(metricValue({metric:"cpu_percent"},{cpuPercent:null}),null);
@@ -82,7 +86,7 @@ test("alert cooldown suppresses repeats until the configured boundary and handle
 
 test("default alert rules include offline, inventory, CPU, memory, disk and outdated Agent thresholds",async()=>{
  await initDb();
- const rows=await all<any>("SELECT rule_key,metric,operator,threshold,duration_seconds,enabled FROM alert_rules WHERE rule_key IN ('agent-offline-5m','inventory-stale-48h','cpu-high','memory-high','disk-low','agent-version-outdated')");
+ const rows=await all<any>("SELECT rule_key,metric,operator,threshold,duration_seconds,enabled FROM alert_rules WHERE rule_key IN ('agent-offline-5m','inventory-stale-48h','cpu-high','memory-high','disk-low','agent-version-outdated','latency-high','packet-loss-high')");
  const byKey=new Map(rows.map(row=>[row.rule_key,row]));
  assert.equal(byKey.get("agent-offline-5m")?.threshold,300);
  assert.equal(byKey.get("inventory-stale-48h")?.threshold,48);
@@ -91,6 +95,10 @@ test("default alert rules include offline, inventory, CPU, memory, disk and outd
  assert.equal(byKey.get("disk-low")?.threshold,10);
  assert.equal(byKey.get("agent-version-outdated")?.metric,"agent_version_outdated");
  assert.equal(byKey.get("agent-version-outdated")?.threshold,1);
- assert.equal(rows.length,6);
+ assert.equal(byKey.get("latency-high")?.metric,"latency_ms");
+ assert.equal(byKey.get("latency-high")?.threshold,250);
+ assert.equal(byKey.get("packet-loss-high")?.metric,"packet_loss_percent");
+ assert.equal(byKey.get("packet-loss-high")?.threshold,5);
+ assert.equal(rows.length,8);
  assert.ok(rows.every(row=>Number(row.enabled)===1));
 });
