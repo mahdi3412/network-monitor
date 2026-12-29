@@ -479,3 +479,12 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .event-audit summary{cursor:pointer;color:var(--text);font-weight:700}
 .event-audit ul{display:grid;gap:6px;margin:9px 0 0;padding:0 18px 0 0;color:var(--muted)}
 .event-audit li{line-height:1.7;overflow-wrap:anywhere}
+
+
+.event-evidence{margin-top:10px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:10px}
+.event-evidence summary{cursor:pointer;color:var(--text);font-weight:700}
+.event-evidence dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0 0}
+.event-evidence dl div{display:grid;gap:3px}
+.event-evidence dt{color:var(--muted)}
+.event-evidence dd{margin:0;overflow-wrap:anywhere}
+.events-toolbar>input{min-width:min(360px,100%);flex:1}

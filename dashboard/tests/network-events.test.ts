@@ -22,6 +22,12 @@ test("network event storage persists discovery events and acknowledgement timest
     assert.equal(inserted.length, 1);
     assert.equal(inserted[0].event_type, "test_discovery");
     assert.equal(inserted[0].acknowledged_at, null);
+    const searched = await all<any>(
+      "SELECT id FROM network_events WHERE (instr(lower(COALESCE(title,'')),lower(?))>0 OR instr(lower(COALESCE(description,'')),lower(?))>0 OR instr(lower(COALESCE(agent_id,'')),lower(?))>0 OR instr(lower(COALESCE(ip,'')),lower(?))>0 OR instr(lower(COALESCE(event_type,'')),lower(?))>0)",
+      ["192.0.2.10","192.0.2.10","192.0.2.10","192.0.2.10","192.0.2.10"]
+    );
+    assert.equal(searched.length,1);
+    assert.equal(Number(searched[0].id),id);
     await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[id,"test","New","Acknowledged","test",createdAt]);
     const audit = await all<any>("SELECT previous_status,new_status,actor FROM network_event_audit WHERE event_id=?",[id]);
     assert.equal(audit.length,1);

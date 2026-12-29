@@ -14,13 +14,21 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const limit = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get("limit") || 100) || 100)));
   const requestedStatus = url.searchParams.get("status") || "all";
+  const query = String(url.searchParams.get("q") || "").replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,120);
   const allowedStatuses = new Set(["New","Acknowledged","Resolved","Suppressed"]);
-  const filter = requestedStatus === "open" ? "WHERE status<>'Resolved'"
-    : allowedStatuses.has(requestedStatus) ? "WHERE status='" + requestedStatus + "'" : "";
+  const filters:string[]=[];
+  const params:any[]=[];
+  if(requestedStatus==="open")filters.push("status<>'Resolved'");
+  else if(allowedStatuses.has(requestedStatus)){filters.push("status=?");params.push(requestedStatus);}
+  if(query){
+    filters.push("(instr(lower(COALESCE(title,'')),lower(?))>0 OR instr(lower(COALESCE(description,'')),lower(?))>0 OR instr(lower(COALESCE(agent_id,'')),lower(?))>0 OR instr(lower(COALESCE(ip,'')),lower(?))>0 OR instr(lower(COALESCE(event_type,'')),lower(?))>0)");
+    params.push(query,query,query,query,query);
+  }
+  const filter=filters.length?"WHERE "+filters.join(" AND "):"";
   const events = await all<any>(
-    `SELECT id,event_type,severity,title,description,agent_id,ip,created_at,acknowledged_at,status,occurrence_count,resolved_at,suppressed_until
+    `SELECT id,event_type,severity,title,description,agent_id,ip,created_at,acknowledged_at,status,occurrence_count,resolved_at,suppressed_until,updated_at
      FROM network_events ${filter} ORDER BY created_at DESC,id DESC LIMIT ?`,
-    [limit]
+    [...params,limit]
   );
   const ids = events.map((event:any)=>Number(event.id));
   const auditRows = ids.length ? await all<any>(
@@ -32,7 +40,7 @@ export async function GET(request: Request) {
   const counts = await all<any>(
     "SELECT COUNT(*) AS total, SUM(CASE WHEN status<>'Resolved' THEN 1 ELSE 0 END) AS open FROM network_events"
   );
-  return json({ events:events.map((event:any)=>({...event,audit:auditByEvent.get(Number(event.id))||[]})), total: Number(counts[0]?.total || 0), open: Number(counts[0]?.open || 0) });
+  return json({ events:events.map((event:any)=>({...event,audit:auditByEvent.get(Number(event.id))||[]})), query, total: Number(counts[0]?.total || 0), open: Number(counts[0]?.open || 0) });
 }
 
 export async function POST(request: Request) {
