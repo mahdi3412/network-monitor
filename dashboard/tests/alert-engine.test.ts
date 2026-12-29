@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchesRule, metricValue } from "../lib/alert-engine";
+import { matchesAlertScope, matchesRule, metricValue, normalizeAlertScope, resetAlertRuleStates } from "../lib/alert-engine";
+import { all, initDb, run, runWithId } from "../lib/db";
 
 test("alert metrics: calculate RAM and disk percentages only from complete samples", () => {
   assert.equal(metricValue({metric:"cpu_percent"},{cpuPercent:91.2}),91.2);
@@ -19,4 +20,49 @@ test("alert operators: boundaries are deterministic and unsupported operators fa
   assert.equal(matchesRule(10,"<",10),false);
   assert.equal(matchesRule(10,"=",10),true);
   assert.equal(matchesRule(10,"DROP TABLE",10),false);
+});
+
+
+test("changing an alert rule resolves and audits its active event state", async () => {
+  await initDb();
+  const now=new Date().toISOString();
+  const ruleId=await runWithId(
+    "INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    ["test-reset-"+Date.now(),"test reset","cpu_percent",">",90,0,"warning",1,"{}",now,now]
+  );
+  const eventId=await runWithId(
+    "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    ["test_rule","warning","test active rule","test","__test_reset__","192.0.2.11",now,"New",now]
+  );
+  try {
+    await run("INSERT INTO alert_rule_states(rule_id,agent_id,triggered_since,event_id,updated_at) VALUES(?,?,?,?,?)",
+      [ruleId,"__test_reset__",now,eventId,now]);
+    assert.equal(await resetAlertRuleStates(ruleId,"rule_changed"),1);
+    const state=await all("SELECT rule_id FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+    const event=await all<any>("SELECT status,resolved_at FROM network_events WHERE id=?",[eventId]);
+    const audit=await all<any>("SELECT action,previous_status,new_status FROM network_event_audit WHERE event_id=? ORDER BY id DESC LIMIT 1",[eventId]);
+    assert.equal(state.length,0);
+    assert.equal(event[0].status,"Resolved");
+    assert.ok(event[0].resolved_at);
+    assert.equal(audit[0].action,"rule_changed");
+    assert.equal(audit[0].previous_status,"New");
+    assert.equal(audit[0].new_status,"Resolved");
+  } finally {
+    await run("DELETE FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+    await run("DELETE FROM network_event_audit WHERE event_id=?",[eventId]);
+    await run("DELETE FROM network_events WHERE id=?",[eventId]);
+    await run("DELETE FROM alert_rules WHERE id=?",[ruleId]);
+  }
+});
+
+
+test("alert scopes match explicit Agent IDs and IPv4 CIDR ranges and fail closed on invalid input",()=>{
+  assert.equal(normalizeAlertScope({agentIds:["agent-a"],subnets:["192.168.10.0/24"]})!==null,true);
+  assert.equal(matchesAlertScope({agentIds:["agent-a"],subnets:["192.168.10.0/24"]},"agent-a","192.168.10.44"),true);
+  assert.equal(matchesAlertScope({agentIds:["agent-a"],subnets:["192.168.10.0/24"]},"agent-b","192.168.10.44"),false);
+  assert.equal(matchesAlertScope({agentIds:[],subnets:["192.168.10.0/24"]},"agent-a","192.168.11.44"),false);
+  assert.equal(matchesAlertScope({agentIds:[],subnets:["192.168.10.0/24"]},"agent-a",null),false);
+  assert.equal(normalizeAlertScope({subnets:["192.168.10.0/99"]}),null);
+  assert.equal(matchesAlertScope("{bad json","agent-a","192.168.10.44"),false);
+  assert.equal(matchesAlertScope({},"agent-a","192.168.10.44"),true);
 });

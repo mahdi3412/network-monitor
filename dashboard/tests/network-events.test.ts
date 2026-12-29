@@ -6,6 +6,8 @@ test("network event storage persists discovery events and acknowledgement timest
   await initDb();
   const hostColumns = await all<{ name: string }>("PRAGMA table_info(network_hosts)");
   assert.ok(hostColumns.some((column) => column.name === "missed_scans"), "offline detection migration must be present");
+  const auditColumns = await all<{ name: string }>("PRAGMA table_info(network_event_audit)");
+  assert.ok(auditColumns.some((column) => column.name === "previous_status"), "alert audit migration must be present");
   const createdAt = new Date().toISOString();
   const id = await runWithId(
     "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -20,6 +22,11 @@ test("network event storage persists discovery events and acknowledgement timest
     assert.equal(inserted.length, 1);
     assert.equal(inserted[0].event_type, "test_discovery");
     assert.equal(inserted[0].acknowledged_at, null);
+    await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[id,"test","New","Acknowledged","test",createdAt]);
+    const audit = await all<any>("SELECT previous_status,new_status,actor FROM network_event_audit WHERE event_id=?",[id]);
+    assert.equal(audit.length,1);
+    assert.equal(audit[0].previous_status,"New");
+    assert.equal(audit[0].new_status,"Acknowledged");
 
     const acknowledgedAt = new Date().toISOString();
     await run("UPDATE network_events SET acknowledged_at=? WHERE id=?", [acknowledgedAt, id]);
@@ -29,6 +36,7 @@ test("network event storage persists discovery events and acknowledgement timest
     );
     assert.equal(acknowledged[0].acknowledged_at, acknowledgedAt);
   } finally {
+    await run("DELETE FROM network_event_audit WHERE event_id=?", [id]);
     await run("DELETE FROM network_events WHERE id=?", [id]);
   }
 });

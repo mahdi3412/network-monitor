@@ -1,4 +1,73 @@
 import { all, initDb, run, runWithId } from "./db";
+import { isOutdatedVersion } from "./software-version";
+
+async function auditSystemTransition(eventId:number,newStatus:string,action:string,nowIso:string) {
+  const rows=await all<any>("SELECT status FROM network_events WHERE id=? LIMIT 1",[eventId]);
+  if(!rows.length)return;
+  const previous=String(rows[0].status||"New");
+  if(previous===newStatus)return;
+  await run("UPDATE network_events SET status=?,resolved_at=?,suppressed_until=CASE WHEN ? IN ('New','Resolved') THEN NULL ELSE suppressed_until END,updated_at=? WHERE id=?",
+    [newStatus,newStatus==="Resolved"?nowIso:null,newStatus,nowIso,eventId]);
+  await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",
+    [eventId,action,previous,newStatus,"system",nowIso]);
+}
+
+export async function resetAlertRuleStates(ruleId:number, action="rule_changed", now=new Date()) {
+  await initDb();
+  const states=await all<any>("SELECT agent_id,event_id FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+  const nowIso=now.toISOString();
+  for(const state of states) {
+    if(state.event_id) await auditSystemTransition(Number(state.event_id),"Resolved",action,nowIso);
+  }
+  await run("DELETE FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+  return states.length;
+}
+
+export type AlertScope = { agentIds:string[]; subnets:string[] };
+function ipv4Number(value:string):number|null {
+  const parts=String(value||"").split(".");
+  if(parts.length!==4)return null;
+  let result=0;
+  for(const part of parts){if(!/^\d{1,3}$/.test(part))return null;const n=Number(part);if(n<0||n>255)return null;result=((result<<8)|n)>>>0;}
+  return result>>>0;
+}
+export function normalizeAlertScope(value:unknown):AlertScope|null {
+  if(value==null)return {agentIds:[],subnets:[]};
+  if(typeof value!=="object"||Array.isArray(value))return null;
+  const raw=value as Record<string,unknown>;
+  if(Object.keys(raw).some(key=>key!=="agentIds"&&key!=="subnets"))return null;
+  if(raw.agentIds!==undefined&&!Array.isArray(raw.agentIds))return null;
+  if(raw.subnets!==undefined&&!Array.isArray(raw.subnets))return null;
+  if((raw.agentIds as unknown[]|undefined)?.some(v=>typeof v!=="string")||(raw.subnets as unknown[]|undefined)?.some(v=>typeof v!=="string"))return null;
+  const agentIds=Array.isArray(raw.agentIds)?raw.agentIds.map(v=>String(v).trim()).filter(Boolean):[];
+  const subnets=Array.isArray(raw.subnets)?raw.subnets.map(v=>String(v).trim()).filter(Boolean):[];
+  if(agentIds.length>100||subnets.length>100||agentIds.some(v=>v.length>128||/[\u0000-\u001f]/.test(v)))return null;
+  for(const subnet of subnets){
+    const [address,prefixText,...extra]=subnet.split("/");
+    const prefix=prefixText===undefined?32:Number(prefixText);
+    if(extra.length||!Number.isInteger(prefix)||prefix<0||prefix>32||ipv4Number(address)===null)return null;
+  }
+  return {agentIds:[...new Set(agentIds)],subnets:[...new Set(subnets)]};
+}
+export function matchesAlertScope(scopeValue:unknown,agentId:string,ip:string|null):boolean {
+  const scope=typeof scopeValue==="string"?(()=>{try{return normalizeAlertScope(JSON.parse(scopeValue));}catch{return null;}})():normalizeAlertScope(scopeValue);
+  if(!scope)return false;
+  if(scope.agentIds.length&&!scope.agentIds.includes(String(agentId)))return false;
+  if(scope.subnets.length){
+    const target=ip?ipv4Number(ip):null;
+    if(target===null)return false;
+    const matched=scope.subnets.some(cidr=>{
+      const [address,prefixText]=cidr.split("/");
+      const prefix=prefixText===undefined?32:Number(prefixText);
+      const network=ipv4Number(address);
+      if(network===null)return false;
+      const mask=prefix===0?0:(0xffffffff<<(32-prefix))>>>0;
+      return ((target&mask)>>>0)===((network&mask)>>>0);
+    });
+    if(!matched)return false;
+  }
+  return true;
+}
 
 type MetricSnapshot = {
   cpuPercent?: number | null;
@@ -7,7 +76,7 @@ type MetricSnapshot = {
   diskTotalBytes?: number | null;
   diskFreeBytes?: number | null;
 };
-type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; severity:string };
+type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; severity:string; scope_json?:string };
 
 export function metricValue(rule: Pick<Rule,"metric">, snapshot: MetricSnapshot): number | null {
   if (rule.metric === "cpu_percent") return finite(snapshot.cpuPercent);
@@ -37,9 +106,10 @@ export function matchesRule(value:number,operator:string,threshold:number) {
 }
 
 export async function evaluateAgentMetrics(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
-  const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1");
+  const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
   const nowIso=now.toISOString(), nowMs=now.getTime();
   for(const rule of rules) {
+    if(!matchesAlertScope(rule.scope_json,agentId,ip))continue;
     const value=metricValue(rule,snapshot);
     if(value==null) continue; // Missing/unsupported metrics never trigger or auto-resolve.
     const matches=matchesRule(value,rule.operator,Number(rule.threshold));
@@ -47,7 +117,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     const state=states[0];
     if(!matches) {
       if(state) {
-        if(state.event_id) await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=? AND status<>'Resolved'",[nowIso,nowIso,state.event_id]);
+        if(state.event_id) await auditSystemTransition(Number(state.event_id),"Resolved","auto_resolve",nowIso);
         await run("DELETE FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[rule.id,agentId]);
       }
       continue;
@@ -61,7 +131,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     if(state.event_id) {
       const current=await all<any>("SELECT status,suppressed_until,updated_at FROM network_events WHERE id=? LIMIT 1",[state.event_id]);
       if(current.length && current[0].status==="Suppressed" && current[0].suppressed_until && new Date(current[0].suppressed_until).getTime()<=nowMs) {
-        await run("UPDATE network_events SET status='New',suppressed_until=NULL,updated_at=? WHERE id=?",[nowIso,state.event_id]);
+        await auditSystemTransition(Number(state.event_id),"New","suppression_expired",nowIso);
       }
       continue;
     }
@@ -73,6 +143,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
         "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
         ["rule:"+rule.rule_key,rule.severity,rule.name,`شرط ${rule.metric} ${rule.operator} ${rule.threshold} برقرار مانده است. مقدار فعلی: ${value.toFixed(1)}`,agentId,ip,nowIso,dedupeKey,nowIso]
       );
+      await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
     }
     await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,agentId]);
   }
@@ -84,27 +155,32 @@ export async function evaluateScheduledRules(now = new Date()) {
   offlineEvaluationRunning = true;
   try {
     await initDb();
-    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours')");
+    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours','agent_version_outdated')");
     if (!rules.length) return;
-    const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at FROM clients");
-    const inventoryRows = await all<any>("SELECT agent_id,MIN(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
+    const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at,agent_version FROM clients");
+    const inventoryRows = await all<any>("SELECT agent_id,MAX(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
     const inventoryTimes = new Map<string,string>(inventoryRows.map((row:any)=>[String(row.agent_id),String(row.collected_at)]));
     const nowIso=now.toISOString(), nowMs=now.getTime();
     for (const rule of rules) {
       for (const client of clients) {
+        if(!matchesAlertScope(rule.scope_json,String(client.agent_id),client.ip==null?null:String(client.ip)))continue;
         const lastSeenMs = new Date(client.last_seen).getTime();
         const inventoryTime = inventoryTimes.get(String(client.agent_id)) || String(client.created_at || "");
         const inventoryMs = new Date(inventoryTime).getTime();
+        const minimumAgentVersion=String(process.env.MIN_SUPPORTED_AGENT_VERSION||"2.2.3");
+        const versionOutdated=rule.metric==="agent_version_outdated"?isOutdatedVersion(client.agent_version,minimumAgentVersion):null;
         const value = rule.metric === "agent_offline_seconds"
           ? (Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null)
-          : (Number.isFinite(inventoryMs) ? Math.max(0,(nowMs-inventoryMs)/3600000) : null);
+          : rule.metric === "inventory_stale_hours"
+            ? (Number.isFinite(inventoryMs) ? Math.max(0,(nowMs-inventoryMs)/3600000) : null)
+            : versionOutdated===null?null:versionOutdated?1:0;
         if (value == null) continue;
         const matches=matchesRule(value,rule.operator,Number(rule.threshold));
         const states=await all<any>("SELECT triggered_since,event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=? LIMIT 1",[rule.id,client.agent_id]);
         const state=states[0];
         if(!matches) {
           if(state) {
-            if(state.event_id) await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=? AND status<>'Resolved'",[nowIso,nowIso,state.event_id]);
+            if(state.event_id) await auditSystemTransition(Number(state.event_id),"Resolved","auto_resolve",nowIso);
             await run("DELETE FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[rule.id,client.agent_id]);
           }
           continue;
@@ -118,7 +194,7 @@ export async function evaluateScheduledRules(now = new Date()) {
         if(state.event_id) {
           const current=await all<any>("SELECT status,suppressed_until FROM network_events WHERE id=? LIMIT 1",[state.event_id]);
           if(current.length&&current[0].status==="Suppressed"&&current[0].suppressed_until&&new Date(current[0].suppressed_until).getTime()<=nowMs)
-            await run("UPDATE network_events SET status='New',suppressed_until=NULL,updated_at=? WHERE id=?",[nowIso,state.event_id]);
+            await auditSystemTransition(Number(state.event_id),"New","suppression_expired",nowIso);
           continue;
         }
         const dedupeKey="rule:"+rule.rule_key+":"+client.agent_id;
@@ -128,6 +204,7 @@ export async function evaluateScheduledRules(now = new Date()) {
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
           ["rule:"+rule.rule_key,rule.severity,rule.name,rule.metric === "agent_offline_seconds" ? "مدت عدم دریافت Heartbeat از آستانه " + rule.threshold + " ثانیه عبور کرده است. آخرین مشاهده: " + client.last_seen : "زمان به‌روزرسانی Inventory از آستانه " + rule.threshold + " ساعت عبور کرده است. آخرین جمع‌آوری: " + (inventoryTime || "ثبت نشده"),client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
         );
+        await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
         await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,client.agent_id]);
       }
     }

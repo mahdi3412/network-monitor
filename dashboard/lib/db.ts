@@ -275,6 +275,16 @@ export function initDb(): Promise<void> {
     ["memory-high","RAM بیش از ۹۰٪","memory_percent",">",90,300,"warning",1,"{}",defaultRuleTime,defaultRuleTime]);
   await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     ["disk-low","فضای آزاد دیسک کمتر از ۱۰٪","disk_free_percent","<",10,60,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
+  await rawRun(`CREATE TABLE IF NOT EXISTS network_event_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    previous_status TEXT,
+    new_status TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    details_json TEXT,
+    created_at TEXT NOT NULL
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS alert_rule_states (
     rule_id INTEGER NOT NULL,
     agent_id TEXT NOT NULL,
@@ -445,6 +455,7 @@ export function initDb(): Promise<void> {
   await rawRun("UPDATE network_events SET status=CASE WHEN acknowledged_at IS NOT NULL THEN 'Acknowledged' ELSE COALESCE(status,'New') END");
   await rawRun("UPDATE network_events SET updated_at=COALESCE(updated_at,created_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_status ON network_events(status,created_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_event_audit_event_time ON network_event_audit(event_id,created_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_dedupe ON network_events(dedupe_key,status)");
 
   const clients = await rawAll<any>("PRAGMA table_info(clients)");

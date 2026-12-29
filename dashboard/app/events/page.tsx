@@ -16,6 +16,7 @@ type NetworkEvent = {
   occurrence_count: number;
   resolved_at: string | null;
   suppressed_until: string | null;
+  audit: {id:number;action:string;previous_status:string|null;new_status:string;actor:string;created_at:string}[];
 };
 
 function dateLabel(value: string) {
@@ -116,6 +117,7 @@ export default function EventsPage() {
                   {event.occurrence_count > 1 && <span>تکرار: {event.occurrence_count}</span>}
                   {event.suppressed_until && <span>تا {dateLabel(event.suppressed_until)}</span>}
                 </div>
+                {event.audit?.length>0 && <details className="event-audit"><summary>تاریخچه تغییر وضعیت ({event.audit.length})</summary><ul>{event.audit.map(entry=><li key={entry.id}>{({created:"ایجاد رخداد",acknowledge:"تأیید",resolve:"رفع",suppress:"نادیده‌گرفتن",reopen:"بازگشایی",auto_resolve:"رفع خودکار",suppression_expired:"پایان مهلت نادیده‌گرفتن",rule_changed:"تغییر قانون",rule_disabled:"غیرفعال‌سازی قانون"} as Record<string,string>)[entry.action]||entry.action} · {({New:"جدید",Acknowledged:"تأییدشده",Resolved:"رفع‌شده",Suppressed:"نادیده‌گرفته‌شده"} as Record<string,string>)[entry.previous_status||""]||entry.previous_status||"—"} ← {({New:"جدید",Acknowledged:"تأییدشده",Resolved:"رفع‌شده",Suppressed:"نادیده‌گرفته‌شده"} as Record<string,string>)[entry.new_status]||entry.new_status} · {entry.actor} · {dateLabel(entry.created_at)}</li>)}</ul></details>}
               </div>
               <div className="filters">
                 {event.status === "New" && <button className="refresh event-ack" disabled={busyId === event.id} onClick={() => updateStatus(event.id,"acknowledge")}>تأیید</button>}

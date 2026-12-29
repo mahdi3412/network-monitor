@@ -51,8 +51,13 @@ export async function DELETE(request:Request){
  try{
   await initDb();const id=Number(new URL(request.url).searchParams.get("id"));
   if(!Number.isSafeInteger(id)||id<=0)return NextResponse.json({error:"شناسه نامعتبر است."},{status:400});
-  await run("UPDATE monitoring_targets SET enabled=0,updated_at=? WHERE id=?",[new Date().toISOString(),id]);
-  await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE dedupe_key=? AND status<>'Resolved'",[new Date().toISOString(),new Date().toISOString(),"probe:"+id]);
+  const now=new Date().toISOString();
+  await run("UPDATE monitoring_targets SET enabled=0,updated_at=? WHERE id=?",[now,id]);
+  const active=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=? AND status<>'Resolved'",["probe:"+id]);
+  for(const event of active){
+    await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=?",[now,now,event.id]);
+    await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[event.id,"target_disabled",event.status,"Resolved",process.env.ADMIN_USERNAME||"admin",now]);
+  }
   return NextResponse.json({ok:true});
  }catch{return NextResponse.json({error:"غیرفعال‌سازی Probe ناموفق بود."},{status:500});}
 }
