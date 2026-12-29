@@ -101,6 +101,22 @@ function finite(value: unknown): number | null {
   const n=Number(value);
   return value == null || value === "" || !Number.isFinite(n) ? null : n;
 }
+export function scheduledMetricValue(metric:string,client:{last_seen?:string|null;created_at?:string|null;agent_version?:string|null},inventoryTime:string|null|undefined,nowMs:number,minimumAgentVersion:string):number|null {
+  if(metric==="agent_offline_seconds"){
+    const seenMs=client.last_seen?new Date(client.last_seen).getTime():NaN;
+    return Number.isFinite(seenMs)?Math.max(0,(nowMs-seenMs)/1000):null;
+  }
+  if(metric==="inventory_stale_hours"){
+    const collected=inventoryTime||client.created_at||"";
+    const collectedMs=collected?new Date(collected).getTime():NaN;
+    return Number.isFinite(collectedMs)?Math.max(0,(nowMs-collectedMs)/3600000):null;
+  }
+  if(metric==="agent_version_outdated"){
+    const outdated=isOutdatedVersion(client.agent_version,minimumAgentVersion);
+    return outdated===null?null:outdated?1:0;
+  }
+  return null;
+}
 export function isCooldownActive(lastEventAt:string|null|undefined,nowMs:number,cooldownSeconds:number):boolean {
   const cooldown=Math.max(0,Number(cooldownSeconds)||0)*1000;
   if(cooldown<=0||!lastEventAt)return false;
@@ -181,16 +197,9 @@ export async function evaluateScheduledRules(now = new Date()) {
     for (const rule of rules) {
       for (const client of clients) {
         if(!matchesAlertScope(rule.scope_json,String(client.agent_id),client.ip==null?null:String(client.ip)))continue;
-        const lastSeenMs = new Date(client.last_seen).getTime();
         const inventoryTime = inventoryTimes.get(String(client.agent_id)) || String(client.created_at || "");
-        const inventoryMs = new Date(inventoryTime).getTime();
         const minimumAgentVersion=String(process.env.MIN_SUPPORTED_AGENT_VERSION||"2.2.5");
-        const versionOutdated=rule.metric==="agent_version_outdated"?isOutdatedVersion(client.agent_version,minimumAgentVersion):null;
-        const value = rule.metric === "agent_offline_seconds"
-          ? (Number.isFinite(lastSeenMs) ? Math.max(0,(nowMs-lastSeenMs)/1000) : null)
-          : rule.metric === "inventory_stale_hours"
-            ? (Number.isFinite(inventoryMs) ? Math.max(0,(nowMs-inventoryMs)/3600000) : null)
-            : versionOutdated===null?null:versionOutdated?1:0;
+        const value=scheduledMetricValue(rule.metric,client,inventoryTime,nowMs,minimumAgentVersion);
         if (value == null) continue;
         const matches=matchesRule(value,rule.operator,Number(rule.threshold));
         const states=await all<any>("SELECT triggered_since,event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=? LIMIT 1",[rule.id,client.agent_id]);
