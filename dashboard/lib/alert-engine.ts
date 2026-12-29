@@ -118,7 +118,13 @@ export function matchesRule(value:number,operator:string,threshold:number) {
   }
 }
 
+const activeMetricEvaluations = new Set<string>();
+
 export async function evaluateAgentMetrics(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
+  const evaluationKey=String(agentId);
+  if(activeMetricEvaluations.has(evaluationKey)) return;
+  activeMetricEvaluations.add(evaluationKey);
+  try {
   const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
   const nowIso=now.toISOString(), nowMs=now.getTime();
   for(const rule of rules) {
@@ -163,6 +169,9 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
       await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
     }
     await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,agentId]);
+  }
+  } finally {
+    activeMetricEvaluations.delete(evaluationKey);
   }
 }
 
