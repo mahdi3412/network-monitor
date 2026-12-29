@@ -1,5 +1,16 @@
 import { all, initDb, run, runWithId } from "./db";
 
+async function auditSystemTransition(eventId:number,newStatus:string,action:string,nowIso:string) {
+  const rows=await all<any>("SELECT status FROM network_events WHERE id=? LIMIT 1",[eventId]);
+  if(!rows.length)return;
+  const previous=String(rows[0].status||"New");
+  if(previous===newStatus)return;
+  await run("UPDATE network_events SET status=?,resolved_at=?,suppressed_until=CASE WHEN ? IN ('New','Resolved') THEN NULL ELSE suppressed_until END,updated_at=? WHERE id=?",
+    [newStatus,newStatus==="Resolved"?nowIso:null,newStatus,nowIso,eventId]);
+  await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",
+    [eventId,action,previous,newStatus,"system",nowIso]);
+}
+
 type MetricSnapshot = {
   cpuPercent?: number | null;
   memoryTotalBytes?: number | null;
@@ -47,7 +58,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     const state=states[0];
     if(!matches) {
       if(state) {
-        if(state.event_id) await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=? AND status<>'Resolved'",[nowIso,nowIso,state.event_id]);
+        if(state.event_id) await auditSystemTransition(Number(state.event_id),"Resolved","auto_resolve",nowIso);
         await run("DELETE FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[rule.id,agentId]);
       }
       continue;
@@ -61,7 +72,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     if(state.event_id) {
       const current=await all<any>("SELECT status,suppressed_until,updated_at FROM network_events WHERE id=? LIMIT 1",[state.event_id]);
       if(current.length && current[0].status==="Suppressed" && current[0].suppressed_until && new Date(current[0].suppressed_until).getTime()<=nowMs) {
-        await run("UPDATE network_events SET status='New',suppressed_until=NULL,updated_at=? WHERE id=?",[nowIso,state.event_id]);
+        await auditSystemTransition(Number(state.event_id),"New","suppression_expired",nowIso);
       }
       continue;
     }
@@ -73,6 +84,7 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
         "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
         ["rule:"+rule.rule_key,rule.severity,rule.name,`شرط ${rule.metric} ${rule.operator} ${rule.threshold} برقرار مانده است. مقدار فعلی: ${value.toFixed(1)}`,agentId,ip,nowIso,dedupeKey,nowIso]
       );
+      await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
     }
     await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,agentId]);
   }
@@ -104,7 +116,7 @@ export async function evaluateScheduledRules(now = new Date()) {
         const state=states[0];
         if(!matches) {
           if(state) {
-            if(state.event_id) await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=? AND status<>'Resolved'",[nowIso,nowIso,state.event_id]);
+            if(state.event_id) await auditSystemTransition(Number(state.event_id),"Resolved","auto_resolve",nowIso);
             await run("DELETE FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[rule.id,client.agent_id]);
           }
           continue;
@@ -118,7 +130,7 @@ export async function evaluateScheduledRules(now = new Date()) {
         if(state.event_id) {
           const current=await all<any>("SELECT status,suppressed_until FROM network_events WHERE id=? LIMIT 1",[state.event_id]);
           if(current.length&&current[0].status==="Suppressed"&&current[0].suppressed_until&&new Date(current[0].suppressed_until).getTime()<=nowMs)
-            await run("UPDATE network_events SET status='New',suppressed_until=NULL,updated_at=? WHERE id=?",[nowIso,state.event_id]);
+            await auditSystemTransition(Number(state.event_id),"New","suppression_expired",nowIso);
           continue;
         }
         const dedupeKey="rule:"+rule.rule_key+":"+client.agent_id;
@@ -128,6 +140,7 @@ export async function evaluateScheduledRules(now = new Date()) {
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
           ["rule:"+rule.rule_key,rule.severity,rule.name,rule.metric === "agent_offline_seconds" ? "مدت عدم دریافت Heartbeat از آستانه " + rule.threshold + " ثانیه عبور کرده است. آخرین مشاهده: " + client.last_seen : "زمان به‌روزرسانی Inventory از آستانه " + rule.threshold + " ساعت عبور کرده است. آخرین جمع‌آوری: " + (inventoryTime || "ثبت نشده"),client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
         );
+        await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",nowIso]);
         await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,client.agent_id]);
       }
     }
