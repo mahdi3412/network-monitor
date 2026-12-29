@@ -95,7 +95,7 @@ export function diffHardwareInventory(previous: any[], next: any[]) {
     if(!old) changes.push({key,type:value.type,changeType:"added",oldValue:null,newValue:value});
     else if(JSON.stringify(old)!==JSON.stringify(value)) changes.push({key,type:value.type,changeType:"changed",oldValue:old,newValue:value});
   }
-  for(const [key,value] of before) if(!after.has(key)) changes.push({key,type:value.type,changeType:"removed",oldValue:value,newValue:null});
+  for(const [key,value] of before) if(!after.has(key)) changes.push({key,type:value.type,changeType:"missing",oldValue:value,newValue:null});
   return changes;
 }
 
@@ -117,6 +117,6 @@ export function diffSoftwareInventory(previous: any[], next: any[]) {
       changes.push({key,name:value.name,changeType:"changed",oldValue:old,newValue:value,oldVersion:old.version,newVersion:value.version});
   }
   for(const [key,value] of before) if(!after.has(key))
-    changes.push({key,name:value.name,changeType:"uninstalled",oldValue:value,newValue:null,oldVersion:value.version,newVersion:null});
+    changes.push({key,name:value.name,changeType:"missing",oldValue:value,newValue:null,oldVersion:value.version,newVersion:null});
   return changes;
 }
