@@ -28,7 +28,7 @@ export function validAgentKey(supplied: string, storedHash: string) {
 }
 
 export function normalizeHardware(items: unknown[], collectedAt: string) {
-  const allowed = new Set(["system", "cpu", "baseboard", "bios", "memory", "disk", "partition", "gpu", "network", "monitor", "battery", "tpm", "os", "printer", "keyboard", "mouse"]);
+  const allowed = new Set(["system", "cpu", "baseboard", "bios", "memory", "disk", "partition", "gpu", "network", "monitor", "battery", "tpm", "os", "printer", "keyboard", "mouse", "usb"]);
   return items.slice(0, 500).flatMap((raw: any) => {
     if (!raw || typeof raw !== "object") return [];
     const type = cleanText(raw.componentType, 40)?.toLowerCase() || "";
