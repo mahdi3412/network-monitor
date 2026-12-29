@@ -23,7 +23,8 @@ export async function POST(request:Request){
       [name,publisher,nameKey,publisherKey,latest,notes,now]);
     const installed=await all<any>("SELECT id,version FROM software_inventory WHERE lower(trim(name))=? AND lower(trim(COALESCE(publisher,'')))=?",[nameKey,publisherKey]);
     for(const row of installed){
-      const outdated=isOutdatedVersion(row.version,latest)===true?1:0;
+      const comparison=isOutdatedVersion(row.version,latest);
+      const outdated=comparison===null?-1:comparison?1:0;
       await run("UPDATE software_inventory SET latest_version=?,is_outdated=? WHERE id=?",[latest,outdated,row.id]);
     }
     return NextResponse.json({ok:true,updatedInstallations:installed.length});
