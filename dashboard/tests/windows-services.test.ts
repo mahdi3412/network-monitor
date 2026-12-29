@@ -33,6 +33,11 @@ test("Windows service alert lifecycle deduplicates repeats and resolves on recov
  await initDb();
  const agentId="__windows_service_test__"+Date.now();
  const now=new Date("2026-12-29T10:00:00.000Z");
+ const columns=await all<{name:string}>("PRAGMA table_info(telemetry_samples)");
+ assert.ok(columns.some(column=>column.name==="service_status_json"));
+ await run("INSERT INTO telemetry_samples(agent_id,collected_at,service_status_json) VALUES(?,?,?)",[agentId,now.toISOString(),JSON.stringify([{name:"Dnscache",state:"Stopped",startMode:"Auto"}])]);
+ const sample=await all<any>("SELECT service_status_json FROM telemetry_samples WHERE agent_id=?",[agentId]);
+ assert.equal(JSON.parse(sample[0].service_status_json)[0].name,"Dnscache");
  const stopped={name:"Dnscache",displayName:"DNS Client",state:"Stopped",startMode:"Auto"};
  const running={...stopped,state:"Running"};
  const key="windows-service:"+agentId+":Dnscache";
@@ -50,6 +55,7 @@ test("Windows service alert lifecycle deduplicates repeats and resolves on recov
   const audit=await all<any>("SELECT action,previous_status,new_status FROM network_event_audit WHERE event_id=(SELECT id FROM network_events WHERE dedupe_key=?) ORDER BY id",[key]);
   assert.deepEqual(audit.map(row=>[row.action,row.previous_status,row.new_status]),[["created",null,"New"],["auto_resolve","New","Resolved"]]);
  }finally{
+  await run("DELETE FROM telemetry_samples WHERE agent_id=?",[agentId]);
   await run("DELETE FROM network_event_audit WHERE event_id IN (SELECT id FROM network_events WHERE dedupe_key=?)",[key]);
   await run("DELETE FROM network_events WHERE dedupe_key=?",[key]);
  }
