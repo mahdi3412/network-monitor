@@ -1,7 +1,7 @@
 import { all, run, runWithId } from "./db";
 
 export type WindowsServiceStatus = {name:string;displayName:string;state:string;startMode:string};
-const STATES=new Set(["Running","Stopped","Paused","Start Pending","Stop Pending","Unknown"]);
+const STATES=new Set(["Running","Stopped","Paused","Start Pending","Stop Pending"]);
 const START_MODES=new Set(["Auto","Manual","Disabled","Boot","System","Unknown"]);
 export function normalizeWindowsServiceStatuses(value:unknown):WindowsServiceStatus[]|null {
   if(!Array.isArray(value))return null;
