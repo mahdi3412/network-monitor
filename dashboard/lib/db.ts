@@ -232,6 +232,7 @@ export function initDb(): Promise<void> {
     memory_used_bytes INTEGER,
     disk_total_bytes INTEGER,
     disk_free_bytes INTEGER,
+    disk_health TEXT,
     net_rx_bytes_sec REAL,
     net_tx_bytes_sec REAL,
     latency_ms REAL,
@@ -401,6 +402,9 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_agent_time ON software_change_history(agent_id,detected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_name ON software_change_history(lower(software_name),detected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_catalog_key ON software_version_catalog(name_key,publisher_key)");
+
+  const telemetryColumns = await rawAll<any>("PRAGMA table_info(telemetry_samples)");
+  if (!telemetryColumns.some((column) => column.name === "disk_health")) await rawRun("ALTER TABLE telemetry_samples ADD COLUMN disk_health TEXT");
 
   const eventColumns = await rawAll<any>("PRAGMA table_info(network_events)");
   const eventAdditions: Array<[string,string]> = [
