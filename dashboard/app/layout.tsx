@@ -12,7 +12,8 @@ const navigation = [
     { label: "نمای کلی", href: "/", icon: "◫", enabled: true },
     { label: "نقشه شبکه", href: "/topology", icon: "⌘", enabled: true },
     { label: "اسکن شبکه", href: "/scan", icon: "⌁", enabled: true },
-    { label: "هشدارها و رخدادها", href: "/events", icon: "◉", enabled: true }
+    { label: "هشدارها و رخدادها", href: "/events", icon: "◉", enabled: true },
+    { label: "پایش زنده", href: "/monitoring", icon: "◌", enabled: true }
   ]},
   { section: "دارایی‌ها", items: [
     { label: "سیستم‌ها و کلاینت‌ها", href: "/clients", icon: "▣", enabled: true },
