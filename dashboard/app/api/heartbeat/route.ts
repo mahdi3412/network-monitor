@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import { all, initDb, run } from "../../../lib/db";
+import { all, initDb, run, runWithId } from "../../../lib/db";
 import { evaluateAgentMetrics } from "../../../lib/alert-engine";
 import {
   heartbeatHistoryMinutes,
@@ -178,13 +178,41 @@ export async function POST(req: Request) {
       const memoryUsed = metric("memoryUsedBytes", 0, Number.MAX_SAFE_INTEGER);
       const diskTotal = metric("diskTotalBytes", 0, Number.MAX_SAFE_INTEGER);
       const diskFree = metric("diskFreeBytes", 0, Number.MAX_SAFE_INTEGER);
+      const serviceStatuses = Array.isArray(telemetry.serviceStatuses) ? telemetry.serviceStatuses.slice(0,20).map((service:any) => ({
+        name: String(service?.name || "").trim().slice(0,64),
+        displayName: String(service?.displayName || service?.name || "").trim().slice(0,120),
+        state: String(service?.state || "").trim().slice(0,32),
+        startMode: String(service?.startMode || "").trim().slice(0,32)
+      })).filter((service:any) => /^[A-Za-z0-9_.-]{1,64}$/.test(service.name) && ["Running","Stopped","Paused","Start Pending","Stop Pending","Unknown"].includes(service.state) && ["Auto","Manual","Disabled","Boot","System","Unknown"].includes(service.startMode)) : null;
       await run(
-        "INSERT INTO telemetry_samples(agent_id,collected_at,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_free_bytes,disk_health,net_rx_bytes_sec,net_tx_bytes_sec,latency_ms,packet_loss_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO telemetry_samples(agent_id,collected_at,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_free_bytes,disk_health,net_rx_bytes_sec,net_tx_bytes_sec,latency_ms,packet_loss_percent,service_status_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [agentId, now, metric("cpuPercent", 0, 100), memoryTotal, memoryUsed, diskTotal, diskFree,
           typeof telemetry.diskHealth === "string" ? telemetry.diskHealth.slice(0,120) : null,
           metric("netRxBytesSec", 0, 1e12), metric("netTxBytesSec", 0, 1e12),
-          metric("latencyMs", 0, 600000), metric("packetLossPercent", 0, 100)]
+          metric("latencyMs", 0, 600000), metric("packetLossPercent", 0, 100),
+          serviceStatuses === null ? null : JSON.stringify(serviceStatuses)]
       );
+      if(serviceStatuses){
+        for(const service of serviceStatuses){
+          const dedupeKey="windows-service:"+agentId+":"+service.name;
+          const active=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupeKey]);
+          if(service.startMode==="Auto" && ["Stopped","Paused"].includes(service.state)){
+            const description="سرویس ویندوز "+service.displayName+" ("+service.name+") روی "+String(body.hostname||agentId)+" در وضعیت "+service.state+" است؛ StartMode=Automatic.";
+            if(!active.length){
+              const eventId=await runWithId("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES('windows_service_stopped','warning',?,?,?,?,?,'New',?,1,?)",
+                ["سرویس ضروری ویندوز متوقف است: "+service.displayName,description,agentId,textOrNull(body.ip,64),now,dedupeKey,now]);
+              await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",now]);
+            }else{
+              await run("UPDATE network_events SET occurrence_count=occurrence_count+1,updated_at=? WHERE id=?",[now,active[0].id]);
+            }
+          }else if(service.state==="Running" && active.length){
+            for(const event of active){
+              await run("UPDATE network_events SET status='Resolved',resolved_at=?,suppressed_until=NULL,updated_at=? WHERE id=?",[now,now,event.id]);
+              await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[event.id,"auto_resolve",event.status,"Resolved","system",now]);
+            }
+          }
+        }
+      }
     }
 
     if (telemetry) await evaluateAgentMetrics(agentId, textOrNull(body.ip, 64), telemetry).catch((error) => console.error("alert evaluation failed", error));
