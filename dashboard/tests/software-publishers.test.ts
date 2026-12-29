@@ -1,4 +1,5 @@
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { classifyPublisher, normalizePublisherKey, normalizePublisherName, softwareSortSql } from "../lib/software-publishers";
 import { all, initDb, run } from "../lib/db";
@@ -39,4 +40,32 @@ test("verified publisher catalog migration persists and can be disabled",async()
  }finally{
   await run("DELETE FROM software_publisher_catalog WHERE publisher_key=?",[key]);
  }
+});
+
+
+test("software publisher SQL filter separates unknown, verified and unverified publishers",()=>{
+ const db=new DatabaseSync(":memory:");
+ db.exec(`CREATE TABLE clients(agent_id TEXT PRIMARY KEY,hostname TEXT);
+ CREATE TABLE software_inventory(agent_id TEXT,name TEXT,version TEXT,publisher TEXT,architecture TEXT,install_date TEXT,collected_at TEXT);
+ CREATE TABLE software_publisher_catalog(publisher_key TEXT,enabled INTEGER);`);
+ db.prepare("INSERT INTO clients(agent_id,hostname) VALUES(?,?)").run("a1","PC-ONE");
+ const add=db.prepare("INSERT INTO software_inventory(agent_id,name,publisher,architecture,collected_at) VALUES(?,?,?,?,?)");
+ add.run("a1","Trusted App","Contoso Corporation","x64","2026-12-29T10:00:00.000Z");
+ add.run("a1","Unknown App","Mystery Vendor","x64","2026-12-29T10:00:00.000Z");
+ add.run("a1","No Publisher App",null,"x86","2026-12-29T10:00:00.000Z");
+ db.prepare("INSERT INTO software_publisher_catalog(publisher_key,enabled) VALUES(?,1)").run(normalizePublisherKey("Contoso Corporation"));
+ const keyExpr="lower(trim(replace(replace(replace(replace(replace(replace(replace(COALESCE(s.publisher,''),'  ',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' '),'  ',' ')))";
+ const verified="EXISTS (SELECT 1 FROM software_publisher_catalog sp WHERE sp.publisher_key="+keyExpr+" AND sp.enabled=1)";
+ const cases=[
+  ["unknown","COALESCE(trim(s.publisher),'')=''","No Publisher App"],
+  ["verified","COALESCE(trim(s.publisher),'')<>'' AND "+verified,"Trusted App"],
+  ["unverified","COALESCE(trim(s.publisher),'')<>'' AND NOT "+verified,"Unknown App"]
+ ] as const;
+ for(const [,where,expected] of cases){
+  const rows=db.prepare("SELECT s.name FROM software_inventory s JOIN clients c ON c.agent_id=s.agent_id WHERE "+where).all() as any[];
+  assert.deepEqual(rows.map(row=>row.name),[expected]);
+ }
+ const sorted=db.prepare("SELECT s.publisher FROM software_inventory s JOIN clients c ON c.agent_id=s.agent_id ORDER BY "+softwareSortSql("publisher","desc")).all() as any[];
+ assert.equal(sorted[0].publisher,"Mystery Vendor");
+ db.close();
 });
