@@ -345,11 +345,24 @@ export function initDb(): Promise<void> {
     architecture TEXT,
     install_location TEXT,
     source TEXT,
+    latest_version TEXT,
+    is_outdated INTEGER NOT NULL DEFAULT 0,
     collected_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE(agent_id, software_key)
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS software_version_catalog (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    publisher TEXT NOT NULL DEFAULT '',
+    name_key TEXT NOT NULL,
+    publisher_key TEXT NOT NULL DEFAULT '',
+    latest_version TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT NOT NULL,
+    UNIQUE(name_key,publisher_key)
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS endpoint_inventory_syncs (
     agent_id TEXT NOT NULL,
     inventory_type TEXT NOT NULL,
@@ -357,6 +370,12 @@ export function initDb(): Promise<void> {
     item_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(agent_id, inventory_type)
   )`);
+
+  const softwareColumns = await rawAll<any>("PRAGMA table_info(software_inventory)");
+  if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
+  if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_outdated ON software_inventory(is_outdated,lower(name))");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_catalog_key ON software_version_catalog(name_key,publisher_key)");
 
   const eventColumns = await rawAll<any>("PRAGMA table_info(network_events)");
   const eventAdditions: Array<[string,string]> = [
