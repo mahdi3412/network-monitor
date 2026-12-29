@@ -179,8 +179,9 @@ export async function POST(req: Request) {
       const diskTotal = metric("diskTotalBytes", 0, Number.MAX_SAFE_INTEGER);
       const diskFree = metric("diskFreeBytes", 0, Number.MAX_SAFE_INTEGER);
       await run(
-        "INSERT INTO telemetry_samples(agent_id,collected_at,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_free_bytes,net_rx_bytes_sec,net_tx_bytes_sec,latency_ms,packet_loss_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO telemetry_samples(agent_id,collected_at,cpu_percent,memory_total_bytes,memory_used_bytes,disk_total_bytes,disk_free_bytes,disk_health,net_rx_bytes_sec,net_tx_bytes_sec,latency_ms,packet_loss_percent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         [agentId, now, metric("cpuPercent", 0, 100), memoryTotal, memoryUsed, diskTotal, diskFree,
+          typeof telemetry.diskHealth === "string" ? telemetry.diskHealth.slice(0,120) : null,
           metric("netRxBytesSec", 0, 1e12), metric("netTxBytesSec", 0, 1e12),
           metric("latencyMs", 0, 600000), metric("packetLossPercent", 0, 100)]
       );
