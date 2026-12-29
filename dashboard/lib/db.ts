@@ -364,6 +364,28 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL,
     UNIQUE(name_key,publisher_key)
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS monitoring_targets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER,
+    query_name TEXT,
+    interval_seconds INTEGER NOT NULL DEFAULT 60,
+    timeout_ms INTEGER NOT NULL DEFAULT 3000,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS monitoring_probe_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    checked_at TEXT NOT NULL,
+    success INTEGER NOT NULL,
+    latency_ms REAL,
+    packet_loss_percent REAL,
+    error_message TEXT
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS hardware_change_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL,
@@ -398,7 +420,9 @@ export function initDb(): Promise<void> {
   if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
   if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_outdated ON software_inventory(is_outdated,lower(name))");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_history_agent_time ON hardware_change_history(agent_id,detected_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_monitoring_targets_enabled ON monitoring_targets(enabled,interval_seconds)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_probe_results_target_time ON monitoring_probe_results(target_id,checked_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_history_agent_time ON hardware_change_history(agent_id,detected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_agent_time ON software_change_history(agent_id,detected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_name ON software_change_history(lower(software_name),detected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_catalog_key ON software_version_catalog(name_key,publisher_key)");
