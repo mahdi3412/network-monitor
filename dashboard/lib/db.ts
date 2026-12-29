@@ -378,6 +378,16 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL,
     UNIQUE(name_key,publisher_key)
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS software_publisher_catalog (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    publisher_name TEXT NOT NULL,
+    publisher_key TEXT NOT NULL UNIQUE,
+    source TEXT,
+    notes TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS monitoring_targets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -581,6 +591,11 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_inventory_agent_type ON hardware_inventory(agent_id,component_type)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_agent_name ON software_inventory(agent_id,name)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_name_version ON software_inventory(name,version)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_publisher_architecture ON software_inventory(lower(publisher),architecture)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_install_date ON software_inventory(install_date)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_collected_at ON software_inventory(collected_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_agent_publisher ON software_inventory(agent_id,lower(publisher))");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_publisher_catalog_key ON software_publisher_catalog(publisher_key,enabled)");
   // heartbeat با lower(username)=lower(?) جستجو می‌کند؛ ایندکس معمولی روی username استفاده نمی‌شود
   await rawRun("CREATE INDEX IF NOT EXISTS idx_directory_users_username_lower ON directory_users(lower(username))");
 
