@@ -10,6 +10,7 @@ import { cidrInfo, intToIp, ipToInt, planRanges, type ScanConfig, type ScanPlan 
 import { mapInBatches, sleep } from "./throttle";
 import { classifyDevice, lookupMacVendor, mergeProbeResultsWithArp, parseServiceBanner, preserveServiceVersionEvidence, stableMacIdentity, type ServiceVersionEvidence } from "./discovery-utils";
 import { getEffectiveScanConfig } from "./scan-settings";
+import { buildDeviceDiscoveryEvent } from "./device-alerts";
 import { discoverMdns, discoverSsdp, enumerateInterfaces, getDhcpLeases, getIpv6NeighborTable, type DhcpLease } from "./local-discovery";
 import { discoverSnmpSwitch } from "./snmp-switch-discovery";
 
@@ -636,9 +637,10 @@ async function scanRange(
       const previousSeen = previous[0]?.last_seen ? new Date(previous[0].last_seen).getTime() : 0;
       const returnThresholdMs = Math.max(30 * 60 * 1000, cfg.intervalSeconds * 2 * 1000);
       if (!previous.length) {
+        const discoveryEvent=buildDeviceDiscoveryEvent({deviceType:host.deviceType,confidence:host.confidence,hostname:host.hostname,ip:host.ip,mac:host.mac,subnet,method:host.method,vendor:host.vendor,services:host.services});
         await run(
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-          ["device_discovered", "info", "دستگاه جدید در شبکه کشف شد", [host.hostname || host.ip, host.mac ? "MAC: " + host.mac : "", "Subnet: " + subnet].filter(Boolean).join(" · "), SERVER_ID, host.ip, now]
+          [discoveryEvent.eventType,discoveryEvent.severity,discoveryEvent.title,discoveryEvent.description,SERVER_ID,host.ip,now]
         );
       } else if (previousSeen > 0 && Date.now() - previousSeen >= returnThresholdMs) {
         await run(
@@ -798,8 +800,9 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
           const identityKey = stableMac ? "mac:" + stableMac : "ip:" + item.ip;
           const previous = await all<{ last_seen: string }>("SELECT last_seen FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, item.ip]);
           if (!previous.length) {
+            const discoveryEvent=buildDeviceDiscoveryEvent({deviceType:classification.deviceType,confidence:classification.confidence,hostname:item.hostname,ip:item.ip,mac,vendor:classification.vendor,method:item.methods.join("+"),services:item.services});
             await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-              ["device_discovered", "info", "دستگاه با کشف محلی mDNS/SSDP شناسایی شد", [item.hostname || item.ip, item.methods.join("+"), item.services.join(", ")].filter(Boolean).join(" · "), SERVER_ID, item.ip, now]);
+              [discoveryEvent.eventType,discoveryEvent.severity,discoveryEvent.title,discoveryEvent.description,SERVER_ID,item.ip,now]);
           }
           await run(UPSERT_HOST, [
             SERVER_ID, item.ip, item.hostname, "", mac, "multicast", "", item.methods.join("+"),
@@ -894,8 +897,9 @@ export async function scanServerNetworks(options: { subnet?: string } = {}) {
             JSON.stringify(evidence.diagnostics), deviceType, services, null, 0, now, now, now,
             vendor, confidence, JSON.stringify(evidence), identityKey
           ]);
+          const discoveryEvent=buildDeviceDiscoveryEvent({deviceType,confidence,hostname,ip:lease.ip,mac,subnet:range.subnet,method:"dhcp-lease",vendor});
           await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-            ["dhcp_lease_observed","info","دستگاه از DHCP Lease فعال شناسایی شد",[hostname || lease.ip, mac, lease.state].filter(Boolean).join(" · "),SERVER_ID,lease.ip,now]);
+            [discoveryEvent.eventType,discoveryEvent.severity,discoveryEvent.title,discoveryEvent.description+" · DHCP: "+lease.state,SERVER_ID,lease.ip,now]);
         }
         await run("INSERT OR REPLACE INTO network_scan_host_snapshots(run_id,identity_key,agent_id,ip,mac,hostname,device_type,services,subnet,detection_confidence,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
           [runId, identityKey, SERVER_ID, lease.ip, mac, hostname, deviceType, services, old?.subnet || range.subnet, confidence, JSON.stringify(evidence)]);
@@ -1114,8 +1118,9 @@ export async function scanServerHost(ip: string) {
     const existing = await all<{ subnet: string | null }>("SELECT subnet FROM network_hosts WHERE agent_id=? AND ip=? LIMIT 1", [SERVER_ID, ip]);
     subnet = subnet || existing[0]?.subnet || "";
     if (!previous.length) {
+      const discoveryEvent=buildDeviceDiscoveryEvent({deviceType:host.deviceType,confidence:host.confidence,hostname:host.hostname,ip,mac:host.mac,subnet,method:host.method,vendor:host.vendor,services:host.services});
       await run("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at) VALUES(?,?,?,?,?,?,?)",
-        ["device_discovered","info","دستگاه در اسکن مجدد دستی کشف شد",host.hostname || ip,SERVER_ID,ip,now]);
+        [discoveryEvent.eventType,discoveryEvent.severity,discoveryEvent.title,discoveryEvent.description,SERVER_ID,ip,now]);
     } else {
       const oldMac = stableMacIdentity(previous[0].mac || "");
       const newMac = stableMacIdentity(host.mac || "");
