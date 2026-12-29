@@ -21,6 +21,7 @@ export async function GET(request: Request) {
     const os = (params.get("os") || "").trim().slice(0, 80);
     const subnet = (params.get("subnet") || "").trim().slice(0, 64);
     const version = (params.get("version") || "").trim().slice(0, 80);
+    const outdated = params.get("outdated") === "1";
     const minRamGbRaw = Number(params.get("minRamGb"));
     const minRamGb = params.has("minRamGb") && Number.isFinite(minRamGbRaw)
       ? Math.min(4096, Math.max(0, minRamGbRaw)) : null;
@@ -39,6 +40,7 @@ export async function GET(request: Request) {
     else if (publisher) { where.push("s.publisher=?"); args.push(publisher); }
     if (architecture) { where.push("s.architecture=?"); args.push(architecture); }
     if (version) { where.push("COALESCE(s.version,'') LIKE ?"); args.push("%" + version + "%"); }
+    if (outdated) where.push("s.is_outdated=1");
     if (os) { where.push("COALESCE(c.os_version,'') LIKE ?"); args.push("%" + os + "%"); }
     if (minRamGb !== null) { where.push("COALESCE(c.ram_mb,0)>=?"); args.push(Math.round(minRamGb * 1024)); }
     if (subnet) {
@@ -48,14 +50,14 @@ export async function GET(request: Request) {
     const clause = where.length ? "WHERE " + where.join(" AND ") : "";
     const from = " FROM software_inventory s JOIN clients c ON c.agent_id=s.agent_id ";
     const rows = await all<any>(
-      "SELECT s.agent_id,c.hostname,c.ip,c.os_version,c.ram_mb,s.name,s.version,s.publisher,s.architecture,s.install_date,s.install_location,s.source,s.collected_at" +
+      "SELECT s.agent_id,c.hostname,c.ip,c.os_version,c.ram_mb,s.name,s.version,s.latest_version,s.is_outdated,s.publisher,s.architecture,s.install_date,s.install_location,s.source,s.collected_at" +
       from + clause + " ORDER BY lower(s.name),lower(COALESCE(s.version,'')),lower(c.hostname) LIMIT ? OFFSET ?",
       [...args, pageSize, (page - 1) * pageSize]
     );
     const countRows = await all<any>("SELECT COUNT(*) AS total" + from + clause, args);
     const total = Number(countRows[0]?.total || 0);
     if (params.get("format") === "csv") {
-      const headers = ["Agent ID","Hostname","IP","OS","RAM MB","Software","Version","Publisher","Architecture","Install date","Install location","Source","Collected at"];
+      const headers = ["Agent ID","Hostname","IP","OS","RAM MB","Software","Version","Latest version","Outdated","Publisher","Architecture","Install date","Install location","Source","Collected at"];
       const lines = [headers.map(csvCell).join(",")];
       // Export is deliberately capped to avoid unbounded memory usage.
       const exportRows = await all<any>(
