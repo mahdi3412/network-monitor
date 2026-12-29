@@ -12,6 +12,10 @@ type NetworkEvent = {
   ip: string | null;
   created_at: string;
   acknowledged_at: string | null;
+  status: "New" | "Acknowledged" | "Resolved" | "Suppressed";
+  occurrence_count: number;
+  resolved_at: string | null;
+  suppressed_until: string | null;
 };
 
 function dateLabel(value: string) {
@@ -22,14 +26,14 @@ function dateLabel(value: string) {
 export default function EventsPage() {
   const [events, setEvents] = useState<NetworkEvent[]>([]);
   const [openCount, setOpenCount] = useState(0);
-  const [filter, setFilter] = useState<"all" | "open">("all");
+  const [filter, setFilter] = useState<"all" | "open" | "New" | "Acknowledged" | "Resolved" | "Suppressed">("all");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/network-events?limit=150" + (filter === "open" ? "&status=open" : ""), { cache: "no-store" });
+      const response = await fetch("/api/network-events?limit=150" + (filter === "all" ? "" : "&status=" + encodeURIComponent(filter)), { cache: "no-store" });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const data = await response.json();
       setEvents(Array.isArray(data.events) ? data.events : []);
@@ -48,22 +52,20 @@ export default function EventsPage() {
     return () => clearInterval(timer);
   }, [load]);
 
-  async function acknowledge(id: number) {
+  async function updateStatus(id: number, action: "acknowledge" | "resolve" | "suppress" | "reopen") {
     setBusyId(id);
     try {
       const response = await fetch("/api/network-events", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id, action: "acknowledge" })
+        body: JSON.stringify({ id, action, ...(action === "suppress" ? { minutes: 60 } : {}) })
       });
       const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error("acknowledge failed");
+      if (!response.ok || !data.ok) throw new Error("status update failed");
       await load();
     } catch {
-      setMessage("ثبت تأیید رخداد ناموفق بود.");
-    } finally {
-      setBusyId(null);
-    }
+      setMessage("ثبت وضعیت رخداد ناموفق بود.");
+    } finally { setBusyId(null); }
   }
 
   return (
@@ -84,8 +86,12 @@ export default function EventsPage() {
 
       <div className="events-toolbar">
         <div className="filters">
-          <button className={filter === "all" ? "tab active" : "tab"} onClick={() => setFilter("all")}>همه رخدادها</button>
-          <button className={filter === "open" ? "tab active" : "tab"} onClick={() => setFilter("open")}>فقط بازها</button>
+          <button className={filter === "all" ? "tab active" : "tab"} onClick={() => setFilter("all")}>همه</button>
+          <button className={filter === "open" ? "tab active" : "tab"} onClick={() => setFilter("open")}>بازها</button>
+          <button className={filter === "New" ? "tab active" : "tab"} onClick={() => setFilter("New")}>جدید</button>
+          <button className={filter === "Acknowledged" ? "tab active" : "tab"} onClick={() => setFilter("Acknowledged")}>تأییدشده</button>
+          <button className={filter === "Resolved" ? "tab active" : "tab"} onClick={() => setFilter("Resolved")}>رفع‌شده</button>
+          <button className={filter === "Suppressed" ? "tab active" : "tab"} onClick={() => setFilter("Suppressed")}>نادیده‌گرفته‌شده</button>
         </div>
         <span className="muted">به‌روزرسانی خودکار هر ۱۵ ثانیه</span>
       </div>
@@ -106,9 +112,17 @@ export default function EventsPage() {
                   {event.ip && <span dir="ltr">{event.ip}</span>}
                   <span>{dateLabel(event.created_at)}</span>
                   {event.acknowledged_at && <span>تأییدشده · {dateLabel(event.acknowledged_at)}</span>}
+                  <span>وضعیت: {event.status === "New" ? "جدید" : event.status === "Acknowledged" ? "تأییدشده" : event.status === "Resolved" ? "رفع‌شده" : "نادیده‌گرفته‌شده"}</span>
+                  {event.occurrence_count > 1 && <span>تکرار: {event.occurrence_count}</span>}
+                  {event.suppressed_until && <span>تا {dateLabel(event.suppressed_until)}</span>}
                 </div>
               </div>
-              {!event.acknowledged_at && <button className="refresh event-ack" disabled={busyId === event.id} onClick={() => acknowledge(event.id)}>{busyId === event.id ? "در حال ثبت…" : "تأیید رخداد"}</button>}
+              <div className="filters">
+                {event.status === "New" && <button className="refresh event-ack" disabled={busyId === event.id} onClick={() => updateStatus(event.id,"acknowledge")}>تأیید</button>}
+                {event.status !== "Resolved" && <button className="refresh event-ack" disabled={busyId === event.id} onClick={() => updateStatus(event.id,"resolve")}>رفع شد</button>}
+                {event.status !== "Resolved" && event.status !== "Suppressed" && <button className="refresh event-ack" disabled={busyId === event.id} onClick={() => updateStatus(event.id,"suppress")}>نادیده‌گرفتن ۱ ساعت</button>}
+                {event.status === "Resolved" && <button className="refresh event-ack" disabled={busyId === event.id} onClick={() => updateStatus(event.id,"reopen")}>بازگشایی</button>}
+              </div>
             </article>
           ))}
         </div>

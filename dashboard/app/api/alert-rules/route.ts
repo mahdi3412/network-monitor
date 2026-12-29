@@ -1,0 +1,66 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { all, initDb, run, runWithId } from "../../../lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const METRICS = new Set(["cpu_percent","memory_percent","disk_free_percent","agent_offline_seconds","inventory_stale_hours"]);
+const OPERATORS = new Set([">",">=","<","<=","="]);
+const SEVERITIES = new Set(["info","warning","critical"]);
+const text = (value: unknown, max = 120) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,max);
+function validate(body: any) {
+  const name = text(body?.name,120), metric = text(body?.metric,40), operator = text(body?.operator,2);
+  const threshold = Number(body?.threshold), duration = Number(body?.durationSeconds ?? 0);
+  const severity = text(body?.severity || "warning",20);
+  if (!name || !METRICS.has(metric) || !OPERATORS.has(operator) || !Number.isFinite(threshold) ||
+      !Number.isInteger(duration) || duration < 0 || duration > 86400 || !SEVERITIES.has(severity)) return null;
+  if ((metric.endsWith("percent") || metric === "cpu_percent" || metric === "memory_percent") && (threshold < 0 || threshold > 100)) return null;
+  if (metric === "agent_offline_seconds" && (threshold < 0 || threshold > 604800)) return null;
+  if (metric === "inventory_stale_hours" && (threshold < 0 || threshold > 8760)) return null;
+  return {name,metric,operator,threshold,duration,severity,enabled:body?.enabled === false ? 0 : 1};
+}
+export async function GET() {
+  await initDb();
+  const rules = await all("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at FROM alert_rules ORDER BY id");
+  return NextResponse.json({rules},{headers:{"Cache-Control":"no-store"}});
+}
+export async function POST(request: Request) {
+  try {
+    await initDb();
+    const body = await request.json(), value = validate(body);
+    if (!value) return NextResponse.json({error:"قانون هشدار نامعتبر است."},{status:400});
+    const key = text(body?.ruleKey || "",80) || "custom-" + crypto.randomUUID();
+    const now = new Date().toISOString();
+    const scope = body?.scope && typeof body.scope === "object" && !Array.isArray(body.scope) ? JSON.stringify(body.scope) : "{}";
+    const id = await runWithId("INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      [key,value.name,value.metric,value.operator,value.threshold,value.duration,value.severity,value.enabled,scope,now,now]);
+    return NextResponse.json({ok:true,id},{status:201});
+  } catch (error) {
+    if (String(error).includes("UNIQUE")) return NextResponse.json({error:"شناسه قانون تکراری است."},{status:409});
+    return NextResponse.json({error:"ذخیره قانون ناموفق بود."},{status:500});
+  }
+}
+export async function PATCH(request: Request) {
+  try {
+    await initDb();
+    const body = await request.json(), id = Number(body?.id), value = validate(body);
+    if (!Number.isSafeInteger(id) || id <= 0 || !value) return NextResponse.json({error:"قانون نامعتبر است."},{status:400});
+    const result = await all("SELECT id FROM alert_rules WHERE id=? LIMIT 1",[id]);
+    if (!result.length) return NextResponse.json({error:"قانون پیدا نشد."},{status:404});
+    const scope = body?.scope && typeof body.scope === "object" && !Array.isArray(body.scope) ? JSON.stringify(body.scope) : "{}";
+    await run("UPDATE alert_rules SET name=?,metric=?,operator=?,threshold=?,duration_seconds=?,severity=?,enabled=?,scope_json=?,updated_at=? WHERE id=?",
+      [value.name,value.metric,value.operator,value.threshold,value.duration,value.severity,value.enabled,scope,new Date().toISOString(),id]);
+    return NextResponse.json({ok:true});
+  } catch { return NextResponse.json({error:"به‌روزرسانی قانون ناموفق بود."},{status:500}); }
+}
+export async function DELETE(request: Request) {
+  try {
+    await initDb();
+    const id = Number(new URL(request.url).searchParams.get("id"));
+    if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({error:"شناسه نامعتبر است."},{status:400});
+    await run("UPDATE alert_rules SET enabled=0,updated_at=? WHERE id=?",[new Date().toISOString(),id]);
+    return NextResponse.json({ok:true});
+  } catch { return NextResponse.json({error:"غیرفعال‌سازی قانون ناموفق بود."},{status:500}); }
+}

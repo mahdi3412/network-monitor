@@ -30,6 +30,7 @@ export async function register(): Promise<void> {
     );
   }
 
+
   const port = Number(process.env.PORT || 3000);
 
   // این هدرها برای عبور درخواست‌های داخلی از middleware احراز هویت لازم‌اند.
@@ -43,6 +44,25 @@ export async function register(): Promise<void> {
           ).toString("base64")}`
         }
       : {};
+
+  let alertEvaluationTimer: ReturnType<typeof setTimeout> | null = null;
+  const triggerAlertEvaluation = async (): Promise<void> => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/alert-evaluation`, {
+        method: "POST",
+        headers: adminHeaders,
+        cache: "no-store"
+      });
+      if (!response.ok) console.error(`[network-monitor] Alert evaluation failed: HTTP ${response.status}`);
+    } catch (error) {
+      console.error("[network-monitor] Alert evaluation scheduler failed:", error);
+    } finally {
+      alertEvaluationTimer = setTimeout(triggerAlertEvaluation, 30_000);
+    }
+  };
+  console.log("[network-monitor] Alert evaluator scheduled every 30 seconds.");
+  alertEvaluationTimer = setTimeout(triggerAlertEvaluation, 30_000);
+
 
   // زمان‌بند هر ۳۰ ثانیه تنظیمات پایدار را بررسی می‌کند؛ تغییر فعال/غیرفعال بدون restart اعمال می‌شود.
   let nextScanAt = Date.now() + 60_000;
