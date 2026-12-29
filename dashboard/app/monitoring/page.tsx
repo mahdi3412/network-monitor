@@ -12,7 +12,13 @@ function percent(used: number | null, total: number | null) {
   return used == null || total == null || total <= 0 ? null : Math.max(0, Math.min(100, used / total * 100));
 }
 function label(value: number | null, suffix = "%") { return value == null ? "—" : value.toFixed(1) + suffix; }
-function bytesText(value: number | null) {\n  if (value == null) return "—";\n  const units = ["B", "KB", "MB", "GB", "TB"]; let n = value, i = 0;\n  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }\n  return n.toFixed(1) + " " + units[i];\n}\nfunction rate(value: number | null) {
+function bytesText(value: number | null) {
+  if (value == null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"]; let n = value, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(1) + " " + units[i];
+}
+function rate(value: number | null) {
   if (value == null) return "—";
   const units = ["B/s", "KB/s", "MB/s", "GB/s"]; let n = value, i = 0;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
