@@ -1,4 +1,4 @@
-function isTrue(value: string | undefined): boolean {
+import { evaluateOfflineAgents } from "./lib/alert-engine";\nfunction isTrue(value: string | undefined): boolean {
   return ["1", "true", "yes", "on"].includes(
     String(value || "").toLowerCase()
   );
@@ -29,6 +29,19 @@ export async function register(): Promise<void> {
       error
     );
   }
+
+  let offlineAlertTimer: ReturnType<typeof setTimeout> | null = null;
+  const triggerOfflineAlertEvaluation = async (): Promise<void> => {
+    try {
+      await evaluateOfflineAgents();
+    } catch (error) {
+      console.error("[network-monitor] Offline alert evaluation failed:", error);
+    } finally {
+      offlineAlertTimer = setTimeout(triggerOfflineAlertEvaluation, 30_000);
+    }
+  };
+  console.log("[network-monitor] Offline alert evaluator scheduled every 30 seconds.");
+  offlineAlertTimer = setTimeout(triggerOfflineAlertEvaluation, 30_000);
 
   const port = Number(process.env.PORT || 3000);
 
