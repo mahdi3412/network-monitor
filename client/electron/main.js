@@ -297,10 +297,10 @@ function publish() {
 
 function parseWindowsPacketLoss(output) {
   const text = String(output || "");
-  const match = text.match(/\\((\\d+(?:\\.\\d+)?)%\\s*loss\\)/i);
+  const match = text.match(/\((\d+(?:\.\d+)?)%\s*loss\)/i);
   if (match) return Math.max(0, Math.min(100, Number(match[1])));
-  const lost = text.match(/Lost\\s*=\\s*(\\d+)/i);
-  const sent = text.match(/Packets:\\s*Sent\\s*=\\s*(\\d+)/i);
+  const lost = text.match(/Lost\s*=\s*(\d+)/i);
+  const sent = text.match(/Packets:\s*Sent\s*=\s*(\d+)/i);
   if (lost && sent && Number(sent[1]) > 0) return Math.max(0, Math.min(100, Number(lost[1]) / Number(sent[1]) * 100));
   return null;
 }
@@ -310,8 +310,7 @@ async function measureGatewayPacketLoss(gateway) {
   if (!target || !/^[0-9a-f:.]+$/i.test(target)) return null;
   return new Promise(resolve => {
     execFile("ping", ["-n", "4", "-w", "1000", target], { windowsHide: true, timeout: 6500 }, (error, stdout, stderr) => {
-      const value = parseWindowsPacketLoss(String(stdout || "") + "\\n" + String(stderr || ""));
-      resolve(value);
+      resolve(parseWindowsPacketLoss(String(stdout || "") + "\n" + String(stderr || "")));
     });
   });
 }
