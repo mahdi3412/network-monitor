@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const limit = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get("limit") || 100) || 100)));
   const requestedStatus = url.searchParams.get("status") || "all";
-  const query = String(url.searchParams.get("q") || "").replace(/[\\u0000-\\u001f\\u007f]/g," ").trim().slice(0,120);
+  const query = String(url.searchParams.get("q") || "").replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,120);
   const allowedStatuses = new Set(["New","Acknowledged","Resolved","Suppressed"]);
   const filters:string[]=[];
   const params:any[]=[];
