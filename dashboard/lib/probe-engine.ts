@@ -67,7 +67,8 @@ async function probeTarget(target:Target,now:Date){
   [target.id,at,success?1:0,latency,loss,success?null:(errors[errors.length-1]||"probe failed")]);
  const recent=await all<any>("SELECT success,packet_loss_percent FROM monitoring_probe_results WHERE target_id=? ORDER BY checked_at DESC LIMIT 3",[target.id]);
  const failed=recent.length===3&&recent.every((row:any)=>Number(row.success)===0);
- const lossy=recent.length===3&&recent.every((row:any)=>Number(row.packet_loss_percent)>=50);
+ const sustainedProblem=hasSustainedProbeProblem(recent);
+ const lossy=sustainedProblem&&!failed;
  const dedupe="probe:"+target.id;
  if(failed||lossy){
   const active=await all<any>("SELECT id FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupe]);
