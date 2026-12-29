@@ -27,7 +27,7 @@ function ipv4Number(value:string):number|null {
   const parts=String(value||"").split(".");
   if(parts.length!==4)return null;
   let result=0;
-  for(const part of parts){if(!/^\\d{1,3}$/.test(part))return null;const n=Number(part);if(n<0||n>255)return null;result=((result<<8)|n)>>>0;}
+  for(const part of parts){if(!/^\d{1,3}$/.test(part))return null;const n=Number(part);if(n<0||n>255)return null;result=((result<<8)|n)>>>0;}
   return result>>>0;
 }
 export function normalizeAlertScope(value:unknown):AlertScope|null {
@@ -36,7 +36,7 @@ export function normalizeAlertScope(value:unknown):AlertScope|null {
   const raw=value as Record<string,unknown>;
   const agentIds=Array.isArray(raw.agentIds)?raw.agentIds.map(v=>String(v).trim()).filter(Boolean):[];
   const subnets=Array.isArray(raw.subnets)?raw.subnets.map(v=>String(v).trim()).filter(Boolean):[];
-  if(agentIds.length>100||subnets.length>100||agentIds.some(v=>v.length>128||/[\\u0000-\\u001f]/.test(v)))return null;
+  if(agentIds.length>100||subnets.length>100||agentIds.some(v=>v.length>128||/[\u0000-\u001f]/.test(v)))return null;
   for(const subnet of subnets){
     const [address,prefixText,...extra]=subnet.split("/");
     const prefix=prefixText===undefined?32:Number(prefixText);
