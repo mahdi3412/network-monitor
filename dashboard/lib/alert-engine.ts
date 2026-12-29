@@ -110,7 +110,7 @@ export async function evaluateScheduledRules(now = new Date()) {
     const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours')");
     if (!rules.length) return;
     const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at FROM clients");
-    const inventoryRows = await all<any>("SELECT agent_id,MIN(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
+    const inventoryRows = await all<any>("SELECT agent_id,MAX(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
     const inventoryTimes = new Map<string,string>(inventoryRows.map((row:any)=>[String(row.agent_id),String(row.collected_at)]));
     const nowIso=now.toISOString(), nowMs=now.getTime();
     for (const rule of rules) {
