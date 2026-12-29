@@ -12,7 +12,7 @@ function validate(body:any){
  const queryName=clean(body?.queryName||"example.com",253);
  const interval=Number(body?.intervalSeconds??60),timeout=Number(body?.timeoutMs??3000);
  if(!name||!["tcp","icmp","dns"].includes(kind)||!validHost(host))return null;
- if(kind==="tcp"&&(!Number.isInteger(port)||port!<1||port!>65535))return null;
+ if(kind==="tcp"&&(port===null||!Number.isInteger(port)||port<1||port>65535))return null;
  if(kind==="dns"&&net.isIP(host)===0)return null;
  if(kind==="dns"&&!validHost(queryName))return null;
  if(!Number.isInteger(interval)||interval<30||interval>86400||!Number.isInteger(timeout)||timeout<500||timeout>5000)return null;
