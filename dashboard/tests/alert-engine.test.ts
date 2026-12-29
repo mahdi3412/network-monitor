@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchesRule, metricValue, resetAlertRuleStates } from "../lib/alert-engine";
+import { matchesAlertScope, matchesRule, metricValue, normalizeAlertScope, resetAlertRuleStates } from "../lib/alert-engine";
 import { all, initDb, run, runWithId } from "../lib/db";
 
 test("alert metrics: calculate RAM and disk percentages only from complete samples", () => {
@@ -53,4 +53,16 @@ test("changing an alert rule resolves and audits its active event state", async 
     await run("DELETE FROM network_events WHERE id=?",[eventId]);
     await run("DELETE FROM alert_rules WHERE id=?",[ruleId]);
   }
+});
+
+
+test("alert scopes match explicit Agent IDs and IPv4 CIDR ranges and fail closed on invalid input",()=>{
+  assert.equal(normalizeAlertScope({agentIds:["agent-a"],subnets:["192.168.10.0/24"]})!==null,true);
+  assert.equal(matchesAlertScope({agentIds:["agent-a"],subnets:["192.168.10.0/24"]},"agent-a","192.168.10.44"),true);
+  assert.equal(matchesAlertScope({agentIds:["agent-a"],subnets:["192.168.10.0/24"]},"agent-b","192.168.10.44"),false);
+  assert.equal(matchesAlertScope({agentIds:[],subnets:["192.168.10.0/24"]},"agent-a","192.168.11.44"),false);
+  assert.equal(matchesAlertScope({agentIds:[],subnets:["192.168.10.0/24"]},"agent-a",null),false);
+  assert.equal(normalizeAlertScope({subnets:["192.168.10.0/99"]}),null);
+  assert.equal(matchesAlertScope("{bad json","agent-a","192.168.10.44"),false);
+  assert.equal(matchesAlertScope({},"agent-a","192.168.10.44"),true);
 });
