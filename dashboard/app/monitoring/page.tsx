@@ -6,7 +6,7 @@ type Client = { agent_id: string; hostname: string | null; ip: string | null; la
 type Sample = {
   collected_at: string; cpu_percent: number | null; memory_total_bytes: number | null; memory_used_bytes: number | null;
   disk_total_bytes: number | null; disk_free_bytes: number | null; disk_health: string | null; net_rx_bytes_sec: number | null; net_tx_bytes_sec: number | null;
-  latency_ms: number | null; packet_loss_percent: number | null;
+  latency_ms: number | null; packet_loss_percent: number | null; service_status_json: string | null;
 };
 function percent(used: number | null, total: number | null) {
   return used == null || total == null || total <= 0 ? null : Math.max(0, Math.min(100, used / total * 100));
@@ -25,6 +25,7 @@ function rate(value: number | null) {
   return n.toFixed(1) + " " + units[i];
 }
 function dateLabel(value: string) { const d = new Date(value); return Number.isFinite(d.getTime()) ? d.toLocaleString("fa-IR") : "—"; }
+function serviceRows(value:string|null){try{const rows=JSON.parse(value||"[]");return Array.isArray(rows)?rows:[];}catch{return [];}}
 function LineChart({ samples, metric, title, color }: { samples: Sample[]; metric: (s: Sample) => number | null; title: string; color: string }) {
   const values = samples.map(metric).filter((v): v is number => v != null && Number.isFinite(v));
   if (values.length < 2) return <div className="card"><h3>{title}</h3><p className="muted">برای رسم نمودار حداقل دو نمونه معتبر لازم است.</p></div>;
@@ -111,6 +112,10 @@ export default function MonitoringPage() {
       <div className="card"><span className="muted">دریافت شبکه</span><div className="stat">{rate(latest?.net_rx_bytes_sec ?? null)}</div></div>
       <div className="card"><span className="muted">ارسال شبکه</span><div className="stat">{rate(latest?.net_tx_bytes_sec ?? null)}</div></div>
     </section>
+    {latest && <section className="card"><h3>وضعیت سرویس‌های منتخب Windows</h3><div className="table-wrap"><table className="table"><thead><tr><th>سرویس</th><th>نام فنی</th><th>وضعیت</th><th>نوع شروع</th></tr></thead><tbody>
+      {serviceRows(latest.service_status_json).map((service:any)=><tr key={service.name}><td>{service.displayName||service.name}</td><td dir="ltr">{service.name}</td><td><span className={"event-badge "+(service.state==="Running"?"info":"warning")}>{service.state==="Running"?"در حال اجرا":service.state==="Stopped"?"متوقف":service.state==="Paused"?"مکث":"نامشخص"}</span></td><td>{service.startMode==="Auto"?"خودکار":service.startMode==="Manual"?"دستی":service.startMode==="Disabled"?"غیرفعال":service.startMode}</td></tr>)}
+      {!serviceRows(latest.service_status_json).length&&<tr><td colSpan={4} className="muted">Agent هنوز اطلاعات سرویس‌ها را گزارش نکرده است.</td></tr>}
+    </tbody></table></div><p className="muted">{latest.service_status_json ? "سرویس‌های Automatic متوقف یا Pause شده به‌صورت خودکار رخداد هشدار ایجاد می‌کنند." : "برای دریافت این اطلاعات، Agent نسخه 2.2.4 یا جدیدتر لازم است."}</p></section>}
     {samples.length ? <>
       <LineChart samples={samples} metric={s => s.cpu_percent} title="مصرف CPU (%)" color="#4d8df7" />
       <LineChart samples={samples} metric={s => percent(s.memory_used_bytes,s.memory_total_bytes)} title="مصرف RAM (%)" color="#13a88a" />

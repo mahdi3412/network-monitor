@@ -20,7 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ agentId
   const samples = await all(
     `SELECT collected_at,cpu_percent,memory_total_bytes,memory_used_bytes,
       disk_total_bytes,disk_free_bytes,disk_health,net_rx_bytes_sec,net_tx_bytes_sec,
-      latency_ms,packet_loss_percent
+      latency_ms,packet_loss_percent,service_status_json
      FROM telemetry_samples WHERE agent_id=? AND collected_at>=?
      ORDER BY collected_at DESC LIMIT ?`,
     [agentId, since, limit]

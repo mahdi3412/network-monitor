@@ -304,6 +304,7 @@ async function collectTelemetry() {
   let diskHealth = null;
   let netRxBytesSec = null;
   let netTxBytesSec = null;
+  let serviceStatuses = null;
 
   if (process.platform === "win32") {
     const script = [
@@ -314,7 +315,9 @@ async function collectTelemetry() {
       "$diskHealth='unsupported'; try {$health=Get-PhysicalDisk -ErrorAction Stop | Select-Object -ExpandProperty HealthStatus -Unique; if($health){$diskHealth=($health -join ',')}} catch {}",
       "$rx=(Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object -Property ReceivedBytes -Sum).Sum",
       "$tx=(Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object -Property SentBytes -Sum).Sum",
-      "[pscustomobject]@{cpuPercent=$cpu;diskTotalBytes=$disk.Size;diskFreeBytes=$disk.FreeSpace;diskHealth=$diskHealth;rxBytes=$rx;txBytes=$tx} | ConvertTo-Json -Compress"
+      "$serviceNames=@('Dnscache','Dhcp','EventLog','Winmgmt','LanmanWorkstation','LanmanServer','Spooler')",
+      "$services=@(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object {$serviceNames -contains $_.Name} | Select-Object Name,DisplayName,State,StartMode)",
+      "[pscustomobject]@{cpuPercent=$cpu;diskTotalBytes=$disk.Size;diskFreeBytes=$disk.FreeSpace;diskHealth=$diskHealth;rxBytes=$rx;txBytes=$tx;services=$services} | ConvertTo-Json -Compress -Depth 4"
     ].join("\n");
     try {
       const encoded = Buffer.from(script, "utf16le").toString("base64");
@@ -325,6 +328,13 @@ async function collectTelemetry() {
       diskTotalBytes = finite(value.diskTotalBytes);
       diskFreeBytes = finite(value.diskFreeBytes);
       diskHealth = typeof value.diskHealth === "string" ? value.diskHealth.slice(0,120) : null;
+      const rawServices = Array.isArray(value.services) ? value.services : value.services ? [value.services] : [];
+      serviceStatuses = rawServices.slice(0, 20).map((service) => ({
+        name: String(service.Name || "").slice(0, 64),
+        displayName: String(service.DisplayName || "").slice(0, 120),
+        state: String(service.State || "").slice(0, 32),
+        startMode: String(service.StartMode || "").slice(0, 32)
+      })).filter((service) => service.name);
       const rx = finite(value.rxBytes);
       const tx = finite(value.txBytes);
       const now = Date.now();
@@ -347,7 +357,8 @@ async function collectTelemetry() {
     netRxBytesSec,
     netTxBytesSec,
     latencyMs: runtime.lastLatencyMs,
-    packetLossPercent: null
+    packetLossPercent: null,
+    serviceStatuses
   };
 }
 
