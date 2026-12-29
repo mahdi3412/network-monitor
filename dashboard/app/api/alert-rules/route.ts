@@ -20,6 +20,7 @@ function validate(body: any) {
   if ((metric.endsWith("percent") || metric === "cpu_percent" || metric === "memory_percent") && (threshold < 0 || threshold > 100)) return null;
   if (metric === "agent_offline_seconds" && (threshold < 0 || threshold > 604800)) return null;
   if (metric === "inventory_stale_hours" && (threshold < 0 || threshold > 8760)) return null;
+  if (metric === "agent_version_outdated" && ![0,1].includes(threshold)) return null;
   return {name,metric,operator,threshold,duration,severity,enabled:body?.enabled === false ? 0 : 1};
 }
 export async function GET() {
