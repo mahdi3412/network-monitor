@@ -13,6 +13,7 @@ export const revalidate = 0;
 
 // حذف تاریخچه قدیمی حداکثر ساعتی یک‌بار و بدون معطل کردن پاسخ ایجنت
 let lastPruneAt = 0;
+let lastTelemetryPruneAt = 0;
 function pruneHeartbeats() {
   const now = Date.now();
   if (now - lastPruneAt < 60 * 60 * 1000) return;
@@ -181,6 +182,15 @@ export async function POST(req: Request) {
         [agentId, now, metric("cpuPercent", 0, 100), memoryTotal, memoryUsed, diskTotal, diskFree,
           metric("netRxBytesSec", 0, 1e12), metric("netTxBytesSec", 0, 1e12),
           metric("latencyMs", 0, 600000), metric("packetLossPercent", 0, 100)]
+      );
+    }
+
+    // Keep high-frequency telemetry bounded; retain the most recent seven days.
+    if (telemetry && Date.now() - lastTelemetryPruneAt >= 60 * 60 * 1000) {
+      lastTelemetryPruneAt = Date.now();
+      const telemetryCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      run("DELETE FROM telemetry_samples WHERE collected_at < ?", [telemetryCutoff]).catch((error) =>
+        console.error("telemetry prune failed", error)
       );
     }
 
