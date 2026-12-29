@@ -42,9 +42,18 @@ export async function GET(request: Request) {
     const where: string[] = [];
     const args: any[] = [];
     if (q) {
-      where.push("(s.name LIKE ? ESCAPE '\\' OR COALESCE(s.version,'') LIKE ? ESCAPE '\\' OR COALESCE(s.publisher,'') LIKE ? ESCAPE '\\' OR COALESCE(c.hostname,'') LIKE ? ESCAPE '\\' OR COALESCE(c.ip,'') LIKE ? ESCAPE '\\')");
       const term = "%" + q.replace(/[\\%_]/g, (m) => "\\" + m) + "%";
-      args.push(term, term, term, term, term);
+      const ftsTables = [...q].length >= 3
+        ? await all<any>("SELECT name FROM sqlite_master WHERE type='table' AND name='software_inventory_fts'")
+        : [];
+      if (ftsTables.length) {
+        const phrase = '"' + q.replace(/"/g, '""') + '"';
+        where.push("(s.id IN (SELECT rowid FROM software_inventory_fts WHERE software_inventory_fts MATCH ?) OR COALESCE(c.hostname,'') LIKE ? ESCAPE '\\' OR COALESCE(c.ip,'') LIKE ? ESCAPE '\\')");
+        args.push(phrase, term, term);
+      } else {
+        where.push("(s.name LIKE ? ESCAPE '\\' OR COALESCE(s.version,'') LIKE ? ESCAPE '\\' OR COALESCE(s.publisher,'') LIKE ? ESCAPE '\\' OR COALESCE(c.hostname,'') LIKE ? ESCAPE '\\' OR COALESCE(c.ip,'') LIKE ? ESCAPE '\\')");
+        args.push(term, term, term, term, term);
+      }
     }
     if (agentId) { where.push("s.agent_id=?"); args.push(agentId); }
     if (publisher === "__unknown__") where.push("COALESCE(trim(s.publisher),'')=''");
