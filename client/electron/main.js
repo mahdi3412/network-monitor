@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const { execFile } = require("child_process");
 const dns = require("dns");
 const { refreshEndpointInventory } = require("./inventory");
+const { parseWindowsPacketLoss } = require("./network-quality");
 
 // نسخه از client/package.json خوانده می‌شود (نسخه فایل exe هم از همین‌جاست)
 let AGENT_VERSION = "2.0.0";
@@ -293,16 +294,6 @@ function getState() {
 
 function publish() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("agent-state", getState());
-}
-
-function parseWindowsPacketLoss(output) {
-  const text = String(output || "");
-  const match = text.match(/\((\d+(?:\.\d+)?)%\s*loss\)/i);
-  if (match) return Math.max(0, Math.min(100, Number(match[1])));
-  const lost = text.match(/Lost\s*=\s*(\d+)/i);
-  const sent = text.match(/Packets:\s*Sent\s*=\s*(\d+)/i);
-  if (lost && sent && Number(sent[1]) > 0) return Math.max(0, Math.min(100, Number(lost[1]) / Number(sent[1]) * 100));
-  return null;
 }
 
 async function measureGatewayPacketLoss(gateway) {
