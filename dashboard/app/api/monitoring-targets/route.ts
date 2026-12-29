@@ -15,7 +15,7 @@ function validate(body:any){
  if(kind==="tcp"&&(port===null||!Number.isInteger(port)||port<1||port>65535))return null;
  if(kind==="dns"&&net.isIP(host)===0)return null;
  if(kind==="dns"&&!validHost(queryName))return null;
- if(!Number.isInteger(interval)||interval<30||interval>86400||!Number.isInteger(timeout)||timeout<500||timeout>5000)return null;
+ if(!Number.isInteger(interval)||interval<30||interval>86400||!Number.isInteger(timeout)||timeout<500||timeout>3000)return null;
  return {name,kind,host,port,queryName,interval,timeout,enabled:body?.enabled===false?0:1};
 }
 export async function GET(){
@@ -27,6 +27,8 @@ export async function POST(request:Request){
  try{
   await initDb();const body=await request.json(),v=validate(body);
   if(!v)return NextResponse.json({error:"تنظیم Probe نامعتبر است."},{status:400});
+  const current=await all<any>("SELECT COUNT(*) AS count FROM monitoring_targets WHERE enabled=1");
+  if(Number(current[0]?.count||0)>=20)return NextResponse.json({error:"حداکثر ۲۰ هدف پایش هم‌زمان مجاز است."},{status:409});
   const now=new Date().toISOString();
   const id=await runWithId("INSERT INTO monitoring_targets(name,kind,host,port,query_name,interval_seconds,timeout_ms,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
    [v.name,v.kind,v.host,v.port,v.kind==="dns"?v.queryName:null,v.interval,v.timeout,v.enabled,now,now]);
