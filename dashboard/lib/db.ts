@@ -601,6 +601,9 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_publisher_architecture_exact ON software_inventory(publisher,architecture)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_install_date ON software_inventory(install_date)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_collected_at ON software_inventory(collected_at DESC)");
+  // Match the normalized date expressions used by the global software inventory filters.
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_install_date_normalized ON software_inventory((CASE WHEN length(install_date)=8 THEN substr(install_date,1,4)||'-'||substr(install_date,5,2)||'-'||substr(install_date,7,2) ELSE substr(COALESCE(install_date,''),1,10) END))");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_collected_date ON software_inventory(substr(collected_at,1,10))");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_agent_publisher ON software_inventory(agent_id,lower(publisher))");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_publisher_catalog_key ON software_publisher_catalog(publisher_key,enabled)");
   // heartbeat با lower(username)=lower(?) جستجو می‌کند؛ ایندکس معمولی روی username استفاده نمی‌شود
