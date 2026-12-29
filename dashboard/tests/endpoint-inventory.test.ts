@@ -6,15 +6,18 @@ import { hasUsableInventory, normalizeCollectedAt, normalizeHardware, normalizeS
 test("hardware inventory keeps supported component types and preserves unknown capacity", () => {
   const rows = normalizeHardware([
     { componentType: "cpu", componentKey: "CPU0", name: "Intel CPU", capacityBytes: null, serialNumber: "A\u0000B", details: { cores: 8 } },
+    { componentType: "usb", componentKey: "USB\\VID_1234", name: "USB HID", capacityBytes: null, details: { pnpClass: "HIDClass" } },
     { componentType: "unknown", componentKey: "x", name: "Ignored" }
   ], "2026-12-27T00:00:00.000Z");
 
-  assert.equal(rows.length, 1);
+  assert.equal(rows.length, 2);
   assert.equal(rows[0].type, "cpu");
   assert.equal(rows[0].key, "CPU0");
   assert.equal(rows[0].capacity, null);
   assert.equal(rows[0].serial, "A B");
   assert.deepEqual(JSON.parse(rows[0].details), { cores: 8 });
+  assert.equal(rows[1].type, "usb");
+  assert.equal(JSON.parse(rows[1].details).pnpClass, "HIDClass");
 });
 
 test("software inventory requires a name and builds a stable fallback key", () => {
