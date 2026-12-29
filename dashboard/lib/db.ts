@@ -592,6 +592,7 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_agent_name ON software_inventory(agent_id,name)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_inventory_name_version ON software_inventory(name,version)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_publisher_architecture ON software_inventory(lower(publisher),architecture)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_publisher_architecture_exact ON software_inventory(publisher,architecture)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_install_date ON software_inventory(install_date)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_collected_at ON software_inventory(collected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_agent_publisher ON software_inventory(agent_id,lower(publisher))");
