@@ -18,7 +18,7 @@ export default function MonitoringTargetsPage(){
    {kind==="tcp"&&<input required type="number" min="1" max="65535" value={port} onChange={e=>setPort(e.target.value)} placeholder="Port"/>}
    {kind==="dns"&&<input required value={queryName} onChange={e=>setQueryName(e.target.value)} placeholder="نام دامنه برای Query"/>}
    <input type="number" min="30" max="86400" value={interval} onChange={e=>setIntervalSeconds(e.target.value)} placeholder="فاصله بررسی (ثانیه)"/>
-   <input type="number" min="500" max="5000" value={timeout} onChange={e=>setTimeoutValue(e.target.value)} placeholder="Timeout (ms)"/>
+   <input type="number" min="500" max="3000" value={timeout} onChange={e=>setTimeoutValue(e.target.value)} placeholder="Timeout (ms)"/>
    <button className="refresh" disabled={loading}>{loading?"در حال ثبت…":"افزودن هدف"}</button>
   </form></section>
   <section className="card"><h2>اهداف پایش ({targets.length})</h2><div className="table-wrap"><table className="table"><thead><tr><th>نام</th><th>روش</th><th>مقصد</th><th>وضعیت</th><th>Latency</th><th>Packet Loss</th><th>آخرین بررسی</th><th>خطا</th><th>عملیات</th></tr></thead><tbody>
