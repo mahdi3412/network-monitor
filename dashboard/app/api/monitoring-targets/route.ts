@@ -41,6 +41,7 @@ export async function PATCH(request:Request){
   if(!Number.isSafeInteger(id)||id<=0||!v)return NextResponse.json({error:"تنظیم Probe نامعتبر است."},{status:400});
   const rows=await all<any>("SELECT id FROM monitoring_targets WHERE id=?",[id]);
   if(!rows.length)return NextResponse.json({error:"Probe پیدا نشد."},{status:404});
+  if(v.enabled){const count=await all<any>("SELECT COUNT(*) AS count FROM monitoring_targets WHERE enabled=1 AND id<>?",[id]);if(Number(count[0]?.count||0)>=20)return NextResponse.json({error:"حداکثر ۲۰ هدف پایش هم‌زمان مجاز است."},{status:409});}
   await run("UPDATE monitoring_targets SET name=?,kind=?,host=?,port=?,query_name=?,interval_seconds=?,timeout_ms=?,enabled=?,updated_at=? WHERE id=?",
    [v.name,v.kind,v.host,v.port,v.kind==="dns"?v.queryName:null,v.interval,v.timeout,v.enabled,new Date().toISOString(),id]);
   return NextResponse.json({ok:true});
