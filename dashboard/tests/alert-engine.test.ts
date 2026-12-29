@@ -150,3 +150,38 @@ test("scheduled offline and inventory metrics use deterministic timestamps and v
  assert.equal(scheduledMetricValue("agent_version_outdated",{agent_version:null},null,now,"2.2.5"),null);
  assert.equal(scheduledMetricValue("agent_offline_seconds",{last_seen:null},null,now,"2.2.5"),null);
 });
+
+
+test("per-Agent alert queue processes the later recovery snapshot instead of dropping it",async()=>{
+ await initDb();
+ const suffix=String(Date.now());
+ const agentId="__serial_alert_"+suffix;
+ const ruleKey="__serial_rule_"+suffix;
+ const dedupeKey="rule:"+ruleKey+":"+agentId;
+ const now=new Date();
+ const nowIso=now.toISOString();
+ const earlier=new Date(now.getTime()-120000).toISOString();
+ const ruleId=await runWithId(
+  "INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  [ruleKey,"serial queue test","cpu_percent",">",90,0,0,"warning",1,"{}",nowIso,nowIso]
+ );
+ try{
+  await run("INSERT INTO alert_rule_states(rule_id,agent_id,triggered_since,event_id,updated_at) VALUES(?,?,?,NULL,?)",[ruleId,agentId,earlier,nowIso]);
+  await Promise.all([
+   evaluateAgentMetrics(agentId,"192.0.2.78",{cpuPercent:99},now),
+   evaluateAgentMetrics(agentId,"192.0.2.78",{cpuPercent:50},new Date(now.getTime()+1000))
+  ]);
+  const events=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=?",[dedupeKey]);
+  assert.equal(events.length,1);
+  assert.equal(events[0].status,"Resolved");
+  const states=await all<any>("SELECT event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[ruleId,agentId]);
+  assert.equal(states.length,0);
+  const audit=await all<any>("SELECT action,previous_status,new_status FROM network_event_audit WHERE event_id=? ORDER BY id",[events[0].id]);
+  assert.deepEqual(audit.map(row=>[row.action,row.previous_status,row.new_status]),[["created",null,"New"],["auto_resolve","New","Resolved"]]);
+ }finally{
+  await run("DELETE FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+  await run("DELETE FROM network_event_audit WHERE event_id IN (SELECT id FROM network_events WHERE dedupe_key=?)",[dedupeKey]);
+  await run("DELETE FROM network_events WHERE dedupe_key=?",[dedupeKey]);
+  await run("DELETE FROM alert_rules WHERE id=?",[ruleId]);
+ }
+});
