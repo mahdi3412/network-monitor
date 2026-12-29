@@ -18,6 +18,7 @@ function dateLabel(value: string) {
 export default function SoftwareInventoryPage() {
   const [query, setQuery] = useState("");
   const [publisher, setPublisher] = useState("");
+  const [agentId,setAgentId]=useState("");
   const [publisherStatus,setPublisherStatus]=useState("");
   const [architecture, setArchitecture] = useState("");
   const [os, setOs] = useState("");
@@ -39,6 +40,7 @@ export default function SoftwareInventoryPage() {
     const p = new URLSearchParams();
     if (query.trim()) p.set("q", query.trim());
     if (publisher) p.set("publisher", publisher);
+    if(agentId.trim())p.set("agentId",agentId.trim());
     if (publisherStatus) p.set("publisherStatus",publisherStatus);
     if (architecture) p.set("architecture", architecture);
     if (os.trim()) p.set("os", os.trim());
@@ -54,7 +56,7 @@ export default function SoftwareInventoryPage() {
     p.set("page", String(page));
     p.set("pageSize", "50");
     return p;
-  }, [query, publisher, publisherStatus, architecture, os, subnet, version, minRamGb, outdated, installDateFrom, installDateTo, collectedFrom, collectedTo, sort, direction, page]);
+  }, [query, publisher, agentId, publisherStatus, architecture, os, subnet, version, minRamGb, outdated, installDateFrom, installDateTo, collectedFrom, collectedTo, sort, direction, page]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,7 +77,7 @@ export default function SoftwareInventoryPage() {
   }, [load]);
 
   function reset() {
-    setQuery(""); setPublisher(""); setPublisherStatus(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setOutdated(false); setInstallDateFrom(""); setInstallDateTo(""); setCollectedFrom(""); setCollectedTo(""); setSort("name"); setDirection("asc"); setPage(1);
+    setQuery(""); setPublisher(""); setAgentId(""); setPublisherStatus(""); setArchitecture(""); setOs(""); setSubnet(""); setVersion(""); setMinRamGb(""); setOutdated(false); setInstallDateFrom(""); setInstallDateTo(""); setCollectedFrom(""); setCollectedTo(""); setSort("name"); setDirection("asc"); setPage(1);
   }
   const exportParams = new URLSearchParams(params);
   exportParams.set("format", "csv");
@@ -92,6 +94,7 @@ export default function SoftwareInventoryPage() {
           <input value={query} onChange={e => {setQuery(e.target.value);setPage(1);}} placeholder="نام نرم‌افزار، نسخه، ناشر، نام سیستم یا IP" aria-label="جستجوی نرم‌افزار" />
           <input value={version} onChange={e => {setVersion(e.target.value);setPage(1);}} placeholder="نسخه شامل..." aria-label="فیلتر نسخه" />
           <input value={publisher} onChange={e => {setPublisher(e.target.value);setPage(1);}} placeholder="ناشر دقیق" aria-label="فیلتر ناشر" />
+          <input value={agentId} onChange={e=>{setAgentId(e.target.value);setPage(1);}} placeholder="Agent ID دقیق" aria-label="فیلتر Agent ID"/>
           <select value={publisherStatus} onChange={e=>{setPublisherStatus(e.target.value);setPage(1);}}><option value="">همه وضعیت ناشرها</option><option value="unknown">ناشر نامشخص</option><option value="verified">ناشر تأییدشده</option><option value="unverified">ناشر تأییدنشده</option></select>
           <select value={architecture} onChange={e => {setArchitecture(e.target.value);setPage(1);}}>
             <option value="">همه معماری‌ها</option><option value="x64-or-native">x64 / Native</option><option value="x86">x86</option><option value="arm64">ARM64</option>
