@@ -152,14 +152,4 @@ test("scheduled offline and inventory metrics use deterministic timestamps and v
 });
 
 
-test("scheduled offline and inventory metrics use deterministic timestamps and version thresholds",()=>{
- const now=Date.parse("2026-12-29T12:00:00.000Z");
- assert.equal(scheduledMetricValue("agent_offline_seconds",{last_seen:"2026-12-29T11:55:00.000Z"},null,now,"2.2.5"),300);
- assert.equal(scheduledMetricValue("agent_offline_seconds",{last_seen:"2026-12-29T12:05:00.000Z"},null,now,"2.2.5"),0);
- assert.equal(scheduledMetricValue("inventory_stale_hours",{created_at:"2026-12-29T00:00:00.000Z"},"2026-12-27T12:00:00.000Z",now,"2.2.5"),48);
- assert.equal(scheduledMetricValue("inventory_stale_hours",{created_at:"2026-12-29T00:00:00.000Z"},null,now,"2.2.5"),12);
- assert.equal(scheduledMetricValue("agent_version_outdated",{agent_version:"2.2.4"},null,now,"2.2.5"),1);
- assert.equal(scheduledMetricValue("agent_version_outdated",{agent_version:"2.2.5"},null,now,"2.2.5"),0);
- assert.equal(scheduledMetricValue("agent_version_outdated",{agent_version:null},null,now,"2.2.5"),null);
- assert.equal(scheduledMetricValue("agent_offline_seconds",{last_seen:null},null,now,"2.2.5"),null);
-});
+
