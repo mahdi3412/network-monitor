@@ -5,7 +5,7 @@ import { normalizePublisherKey, normalizePublisherName } from "../../../../lib/s
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const revalidate=0;
-const clean=(value:unknown,max=240)=>String(value??"").replace(/[\\x00-\\x1f\\x7f]/g," ").trim().slice(0,max);
+const clean=(value:unknown,max=240)=>String(value??"").replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,max);
 
 export async function GET(){
  await initDb();
