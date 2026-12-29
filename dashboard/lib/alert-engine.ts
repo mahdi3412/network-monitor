@@ -34,6 +34,10 @@ export function normalizeAlertScope(value:unknown):AlertScope|null {
   if(value==null)return {agentIds:[],subnets:[]};
   if(typeof value!=="object"||Array.isArray(value))return null;
   const raw=value as Record<string,unknown>;
+  if(Object.keys(raw).some(key=>key!=="agentIds"&&key!=="subnets"))return null;
+  if(raw.agentIds!==undefined&&!Array.isArray(raw.agentIds))return null;
+  if(raw.subnets!==undefined&&!Array.isArray(raw.subnets))return null;
+  if((raw.agentIds as unknown[]|undefined)?.some(v=>typeof v!=="string")||(raw.subnets as unknown[]|undefined)?.some(v=>typeof v!=="string"))return null;
   const agentIds=Array.isArray(raw.agentIds)?raw.agentIds.map(v=>String(v).trim()).filter(Boolean):[];
   const subnets=Array.isArray(raw.subnets)?raw.subnets.map(v=>String(v).trim()).filter(Boolean):[];
   if(agentIds.length>100||subnets.length>100||agentIds.some(v=>v.length>128||/[\u0000-\u001f]/.test(v)))return null;
