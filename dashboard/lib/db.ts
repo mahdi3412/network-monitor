@@ -236,7 +236,8 @@ export function initDb(): Promise<void> {
     net_rx_bytes_sec REAL,
     net_tx_bytes_sec REAL,
     latency_ms REAL,
-    packet_loss_percent REAL
+    packet_loss_percent REAL,
+    service_status_json TEXT
   )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS network_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -430,6 +431,8 @@ export function initDb(): Promise<void> {
   if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
   if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_software_outdated ON software_inventory(is_outdated,lower(name))");
+  const telemetryColumns = await rawAll<any>("PRAGMA table_info(telemetry_samples)");
+  if (!telemetryColumns.some((column) => column.name === "service_status_json")) await rawRun("ALTER TABLE telemetry_samples ADD COLUMN service_status_json TEXT");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_monitoring_targets_enabled ON monitoring_targets(enabled,interval_seconds)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_probe_results_target_time ON monitoring_probe_results(target_id,checked_at DESC)");
     await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_history_agent_time ON hardware_change_history(agent_id,detected_at DESC)");
