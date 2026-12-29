@@ -11,6 +11,17 @@ async function auditSystemTransition(eventId:number,newStatus:string,action:stri
     [eventId,action,previous,newStatus,"system",nowIso]);
 }
 
+export async function resetAlertRuleStates(ruleId:number, action="rule_changed", now=new Date()) {
+  await initDb();
+  const states=await all<any>("SELECT agent_id,event_id FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+  const nowIso=now.toISOString();
+  for(const state of states) {
+    if(state.event_id) await auditSystemTransition(Number(state.event_id),"Resolved",action,nowIso);
+  }
+  await run("DELETE FROM alert_rule_states WHERE rule_id=?",[ruleId]);
+  return states.length;
+}
+
 type MetricSnapshot = {
   cpuPercent?: number | null;
   memoryTotalBytes?: number | null;
