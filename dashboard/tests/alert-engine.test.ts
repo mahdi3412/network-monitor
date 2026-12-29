@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchesAlertScope, matchesRule, metricValue, normalizeAlertScope, resetAlertRuleStates } from "../lib/alert-engine";
+import { isCooldownActive, matchesAlertScope, matchesRule, metricValue, normalizeAlertScope, resetAlertRuleStates } from "../lib/alert-engine";
 import { all, initDb, run, runWithId } from "../lib/db";
 
 test("alert metrics: calculate RAM and disk percentages only from complete samples", () => {
@@ -65,4 +65,14 @@ test("alert scopes match explicit Agent IDs and IPv4 CIDR ranges and fail closed
   assert.equal(normalizeAlertScope({subnets:["192.168.10.0/99"]}),null);
   assert.equal(matchesAlertScope("{bad json","agent-a","192.168.10.44"),false);
   assert.equal(matchesAlertScope({},"agent-a","192.168.10.44"),true);
+});
+
+
+test("alert cooldown suppresses repeats until the configured boundary and handles future timestamps safely",()=>{
+ const now=100000;
+ assert.equal(isCooldownActive("1970-01-01T00:01:09.999Z",now,30),true);
+ assert.equal(isCooldownActive("1970-01-01T00:01:10.000Z",now,30),false);
+ assert.equal(isCooldownActive("1970-01-01T00:01:40.001Z",now,30),true);
+ assert.equal(isCooldownActive("1970-01-01T00:01:39.999Z",now,0),false);
+ assert.equal(isCooldownActive(null,now,30),false);
 });
