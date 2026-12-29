@@ -248,6 +248,28 @@ export function initDb(): Promise<void> {
     created_at TEXT NOT NULL,
     acknowledged_at TEXT
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS alert_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    threshold REAL NOT NULL,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    severity TEXT NOT NULL DEFAULT 'warning',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    scope_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS alert_rule_states (
+    rule_id INTEGER NOT NULL,
+    agent_id TEXT NOT NULL,
+    triggered_since TEXT NOT NULL,
+    event_id INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(rule_id,agent_id)
+  )`);
   await rawRun(`CREATE TABLE IF NOT EXISTS app_settings (
     setting_key TEXT PRIMARY KEY,
     setting_value TEXT NOT NULL,
@@ -323,6 +345,23 @@ export function initDb(): Promise<void> {
     item_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(agent_id, inventory_type)
   )`);
+
+  const eventColumns = await rawAll<any>("PRAGMA table_info(network_events)");
+  const eventAdditions: Array<[string,string]> = [
+    ["status", "TEXT NOT NULL DEFAULT 'New'"],
+    ["dedupe_key", "TEXT"],
+    ["occurrence_count", "INTEGER NOT NULL DEFAULT 1"],
+    ["resolved_at", "TEXT"],
+    ["suppressed_until", "TEXT"],
+    ["updated_at", "TEXT"]
+  ];
+  for (const [name,type] of eventAdditions) {
+    if (!eventColumns.some((column) => column.name === name)) await rawRun(`ALTER TABLE network_events ADD COLUMN ${name} ${type}`);
+  }
+  await rawRun("UPDATE network_events SET status=CASE WHEN acknowledged_at IS NOT NULL THEN 'Acknowledged' ELSE COALESCE(status,'New') END");
+  await rawRun("UPDATE network_events SET updated_at=COALESCE(updated_at,created_at)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_status ON network_events(status,created_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_dedupe ON network_events(dedupe_key,status)");
 
   const clients = await rawAll<any>("PRAGMA table_info(clients)");
   if (!clients.some((column) => column.name === "api_key_hash")) {
@@ -414,6 +453,8 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_agent_time ON telemetry_samples(agent_id,collected_at DESC)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_time ON telemetry_samples(collected_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_alert_rules_enabled ON alert_rules(enabled,metric)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_alert_rule_states_agent ON alert_rule_states(agent_id,updated_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_host_snapshots_run ON network_scan_host_snapshots(run_id,identity_key)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_run_ranges_run ON network_scan_run_ranges(run_id,status)");
