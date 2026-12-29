@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { all, initDb, run } from "../../../lib/db";
+import { all, initDb } from "../../../lib/db";
+import { transitionNetworkEvent, type NetworkEventAction } from "../../../lib/network-event-actions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,40 +46,16 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await initDb();
     const body = await request.json();
-    const id = Number(body?.id);
     const action = String(body?.action || "");
-    if (!Number.isSafeInteger(id) || id <= 0 || !["acknowledge","resolve","suppress","reopen"].includes(action)) {
-      return json({ ok: false, error: "درخواست نامعتبر است." }, 400);
-    }
-    const existing = await all<any>("SELECT id,status FROM network_events WHERE id=? LIMIT 1", [id]);
-    if (!existing.length) return json({ ok: false, error: "رخداد پیدا نشد." }, 404);
-    const now = new Date().toISOString();
-    let newStatus = String(existing[0].status || "New");
-    let details: Record<string,unknown> = {};
-    if (action === "acknowledge") {
-      newStatus = "Acknowledged";
-      await run("UPDATE network_events SET status='Acknowledged',acknowledged_at=COALESCE(acknowledged_at,?),updated_at=? WHERE id=?", [now,now,id]);
-    } else if (action === "resolve") {
-      newStatus = "Resolved";
-      await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=?", [now,now,id]);
-    } else if (action === "reopen") {
-      newStatus = "New";
-      await run("UPDATE network_events SET status='New',acknowledged_at=NULL,resolved_at=NULL,suppressed_until=NULL,updated_at=? WHERE id=?", [now,id]);
-    } else {
-      const minutes = Number(body?.minutes);
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080) {
-        return json({ ok: false, error: "مدت Suppress باید بین ۱ تا ۱۰۰۸۰ دقیقه باشد." }, 400);
-      }
-      const until = new Date(Date.now() + minutes * 60 * 1000).toISOString();
-      newStatus = "Suppressed";
-      details = { minutes, until };
-      await run("UPDATE network_events SET status='Suppressed',suppressed_until=?,updated_at=? WHERE id=?", [until,now,id]);
-    }
-    await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,details_json,created_at) VALUES(?,?,?,?,?,?,?)",
-      [id,action,String(existing[0].status||"New"),newStatus,process.env.ADMIN_USERNAME||"admin",Object.keys(details).length?JSON.stringify(details):null,now]);
-    return json({ ok: true, changed: true });
+    const result = await transitionNetworkEvent({
+      id:Number(body?.id),
+      action:action as NetworkEventAction,
+      actor:process.env.ADMIN_USERNAME||"admin",
+      minutes:body?.minutes
+    });
+    if(!result.ok)return json({ok:false,error:result.error},result.status);
+    return json({ok:true,changed:true,status:result.newStatus});
   } catch {
     return json({ ok: false, error: "ثبت وضعیت رخداد ناموفق بود." }, 500);
   }
