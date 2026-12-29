@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isCooldownActive, matchesAlertScope, matchesRule, metricValue, normalizeAlertScope, resetAlertRuleStates } from "../lib/alert-engine";
+import { evaluateAgentMetrics, isCooldownActive, matchesAlertScope, matchesRule, metricValue, normalizeAlertScope, resetAlertRuleStates } from "../lib/alert-engine";
 import { all, initDb, run, runWithId } from "../lib/db";
 
 test("alert metrics: calculate RAM and disk percentages only from complete samples", () => {
@@ -101,4 +101,39 @@ test("default alert rules include offline, inventory, CPU, memory, disk and outd
  assert.equal(byKey.get("packet-loss-high")?.threshold,5);
  assert.equal(rows.length,8);
  assert.ok(rows.every(row=>Number(row.enabled)===1));
+});
+
+
+test("concurrent telemetry for one Agent creates only one active rule event",async()=>{
+ await initDb();
+ const suffix=String(Date.now());
+ const agentId="__concurrent_alert_"+suffix;
+ const ruleKey="__concurrent_rule_"+suffix;
+ const dedupeKey="rule:"+ruleKey+":"+agentId;
+ const now=new Date();
+ const nowIso=now.toISOString();
+ const earlier=new Date(now.getTime()-120000).toISOString();
+ const ruleId=await runWithId(
+  "INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  [ruleKey,"concurrency test","cpu_percent",">",90,0,0,"warning",1,"{}",nowIso,nowIso]
+ );
+ try{
+  await run("INSERT INTO alert_rule_states(rule_id,agent_id,triggered_since,event_id,updated_at) VALUES(?,?,?,NULL,?)",[ruleId,agentId,earlier,nowIso]);
+  await Promise.all([
+   evaluateAgentMetrics(agentId,"192.0.2.77",{cpuPercent:99},now),
+   evaluateAgentMetrics(agentId,"192.0.2.77",{cpuPercent:99},now)
+  ]);
+  const events=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=? AND status<>'Resolved'",[dedupeKey]);
+  const states=await all<any>("SELECT event_id FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[ruleId,agentId]);
+  assert.equal(events.length,1);
+  assert.equal(Number(states[0]?.event_id),Number(events[0]?.id));
+ }finally{
+  const events=await all<any>("SELECT id FROM network_events WHERE dedupe_key=?",[dedupeKey]);
+  for(const event of events){
+   await run("DELETE FROM network_event_audit WHERE event_id=?",[event.id]);
+   await run("DELETE FROM network_events WHERE id=?",[event.id]);
+  }
+  await run("DELETE FROM alert_rule_states WHERE rule_id=? AND agent_id=?",[ruleId,agentId]);
+  await run("DELETE FROM alert_rules WHERE id=?",[ruleId]);
+ }
 });
