@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { all, initDb, run, runWithId } from "../../../lib/db";
 import { evaluateAgentMetrics } from "../../../lib/alert-engine";
-import { isAutomaticServiceProblem, normalizeWindowsServiceStatuses, shouldResolveServiceProblem } from "../../../lib/windows-services";
+import { normalizeWindowsServiceStatuses, syncWindowsServiceAlerts } from "../../../lib/windows-services";
 import {
   heartbeatHistoryMinutes,
   heartbeatIntervalSeconds,
@@ -189,25 +189,7 @@ export async function POST(req: Request) {
           serviceStatuses === null ? null : JSON.stringify(serviceStatuses)]
       );
       if(serviceStatuses){
-        for(const service of serviceStatuses){
-          const dedupeKey="windows-service:"+agentId+":"+service.name;
-          const active=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupeKey]);
-          if(isAutomaticServiceProblem(service)){
-            const description="سرویس ویندوز "+service.displayName+" ("+service.name+") روی "+String(body.hostname||agentId)+" در وضعیت "+service.state+" است؛ StartMode=Automatic.";
-            if(!active.length){
-              const eventId=await runWithId("INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES('windows_service_stopped','warning',?,?,?,?,?,'New',?,1,?)",
-                ["سرویس ضروری ویندوز متوقف است: "+service.displayName,description,agentId,textOrNull(body.ip,64),now,dedupeKey,now]);
-              await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[eventId,"created",null,"New","system",now]);
-            }else{
-              await run("UPDATE network_events SET occurrence_count=occurrence_count+1,updated_at=? WHERE id=?",[now,active[0].id]);
-            }
-          }else if(shouldResolveServiceProblem(service) && active.length){
-            for(const event of active){
-              await run("UPDATE network_events SET status='Resolved',resolved_at=?,suppressed_until=NULL,updated_at=? WHERE id=?",[now,now,event.id]);
-              await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",[event.id,"auto_resolve",event.status,"Resolved","system",now]);
-            }
-          }
-        }
+        await syncWindowsServiceAlerts(agentId,String(body.hostname||agentId),textOrNull(body.ip,64),serviceStatuses,new Date(now));
       }
     }
 
