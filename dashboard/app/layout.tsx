@@ -21,6 +21,7 @@ const navigation = [
     { label: "موجودی نرم‌افزار", href: "/software", icon: "▤", enabled: true },
     { label: "کاتالوگ نسخه نرم‌افزار", href: "/software/catalog", icon: "▧", enabled: true },
     { label: "موجودی سخت‌افزار", href: "/hardware", icon: "▥", enabled: true },
+    { label: "تاریخچه تغییر دارایی", href: "/asset-history", icon: "◷", enabled: true },
     { label: "تجهیزات جانبی", href: "/clients", icon: "⌨", enabled: true },
     { label: "دستگاه‌های بدون Agent", href: "/inventory/unmanaged", icon: "⌁", enabled: true },
     { label: "سرورها و سرویس‌ها", href: "/services", icon: "▦", enabled: true }
