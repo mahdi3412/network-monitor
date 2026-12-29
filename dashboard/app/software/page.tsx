@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 type SoftwareRow = {
   agent_id: string; hostname: string | null; ip: string | null; os_version: string | null;
-  ram_mb: number | null; name: string; version: string | null; publisher: string | null;
+  ram_mb: number | null; name: string; version: string | null; latest_version: string | null; is_outdated: number; publisher: string | null;
   architecture: string | null; install_date: string | null; install_location: string | null;
   source: string | null; collected_at: string;
 };
@@ -93,7 +93,7 @@ export default function SoftwareInventoryPage() {
         <div className="table-wrap"><table className="table">
           <thead><tr><th>نرم‌افزار</th><th>نسخه نصب‌شده</th><th>آخرین نسخه</th><th>وضعیت</th><th>ناشر</th><th>سیستم</th><th>IP</th><th>سیستم‌عامل</th><th>RAM</th><th>معماری</th><th>تاریخ نصب</th><th>آخرین جمع‌آوری</th></tr></thead>
           <tbody>{(result?.items || []).map((row, i) => <tr key={row.agent_id + "|" + row.name + "|" + i}>
-            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.latest_version || "—"}</td><td>{row.is_outdated ? <span className="badge badge-warning">قدیمی</span> : row.latest_version ? "به‌روز" : "بدون مرجع"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td>
+            <td>{row.name}</td><td>{row.version || "—"}</td><td>{row.latest_version || "—"}</td><td>{row.is_outdated ? <strong>قدیمی</strong> : row.latest_version ? "به‌روز" : "بدون مرجع"}</td><td>{row.publisher || <span className="muted">نامشخص</span>}</td>
             <td><a href={"/clients/" + encodeURIComponent(row.agent_id)}>{row.hostname || row.agent_id}</a></td><td dir="ltr">{row.ip || "—"}</td>
             <td>{row.os_version || "—"}</td><td>{row.ram_mb == null ? "—" : (row.ram_mb / 1024).toFixed(1) + " GB"}</td>
             <td>{row.architecture || "—"}</td><td>{row.install_date || "—"}</td><td>{dateLabel(row.collected_at)}</td>
