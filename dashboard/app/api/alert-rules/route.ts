@@ -16,7 +16,8 @@ function validate(body: any) {
   const severity = text(body?.severity || "warning",20);
   if (!name || !METRICS.has(metric) || !OPERATORS.has(operator) || !Number.isFinite(threshold) ||
       !Number.isInteger(duration) || duration < 0 || duration > 86400 || !SEVERITIES.has(severity)) return null;
-  if ((metric.endsWith("percent") || metric === "cpu_percent" || metric === "memory_percent") && (threshold < 0 || threshold > 100)) return null;\n  if (metric === "agent_offline_seconds" && (threshold < 0 || threshold > 604800)) return null;
+  if ((metric.endsWith("percent") || metric === "cpu_percent" || metric === "memory_percent") && (threshold < 0 || threshold > 100)) return null;
+  if (metric === "agent_offline_seconds" && (threshold < 0 || threshold > 604800)) return null;
   return {name,metric,operator,threshold,duration,severity,enabled:body?.enabled === false ? 0 : 1};
 }
 export async function GET() {
