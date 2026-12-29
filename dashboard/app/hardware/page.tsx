@@ -3,7 +3,7 @@
 import { useCallback,useEffect,useMemo,useState } from "react";
 type Item={agent_id:string;hostname:string|null;ip:string|null;os_version:string|null;component_type:string;name:string|null;manufacturer:string|null;model:string|null;serial_number:string|null;version:string|null;capacity_bytes:number|null;details_json:string;collected_at:string};
 type Result={items:Item[];total:number;page:number;pageSize:number;pages:number};
-const labels:Record<string,string>={system:"سیستم",cpu:"پردازنده",baseboard:"مادربرد",bios:"BIOS",memory:"RAM",disk:"دیسک",partition:"درایو",gpu:"کارت گرافیک",network:"کارت شبکه",monitor:"نمایشگر",battery:"باتری",tpm:"TPM",os:"سیستم‌عامل",printer:"پرینتر",keyboard:"کیبورد",mouse:"ماوس"};
+const labels:Record<string,string>={system:"سیستم",cpu:"پردازنده",baseboard:"مادربرد",bios:"BIOS",memory:"RAM",disk:"دیسک",partition:"درایو",gpu:"کارت گرافیک",network:"کارت شبکه",monitor:"نمایشگر",battery:"باتری",tpm:"TPM",os:"سیستم‌عامل",printer:"پرینتر",keyboard:"کیبورد",mouse:"ماوس",usb:"تجهیز USB"};
 function dateLabel(v:string){const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString("fa-IR"):"—";}
 function bytes(v:number|null){if(v==null||v<=0)return "—";const u=["B","KB","MB","GB","TB"];let n=v,i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(1)+" "+u[i];}
 export default function HardwareInventoryPage(){
