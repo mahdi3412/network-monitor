@@ -5,7 +5,7 @@ async function auditSystemTransition(eventId:number,newStatus:string,action:stri
   if(!rows.length)return;
   const previous=String(rows[0].status||"New");
   if(previous===newStatus)return;
-  await run("UPDATE network_events SET status=?,resolved_at=?,suppressed_until=CASE WHEN ?='New' THEN NULL ELSE suppressed_until END,updated_at=? WHERE id=?",
+  await run("UPDATE network_events SET status=?,resolved_at=?,suppressed_until=CASE WHEN ? IN ('New','Resolved') THEN NULL ELSE suppressed_until END,updated_at=? WHERE id=?",
     [newStatus,newStatus==="Resolved"?nowIso:null,newStatus,nowIso,eventId]);
   await run("INSERT INTO network_event_audit(event_id,action,previous_status,new_status,actor,created_at) VALUES(?,?,?,?,?,?)",
     [eventId,action,previous,newStatus,"system",nowIso]);
