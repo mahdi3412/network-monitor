@@ -76,7 +76,7 @@ type MetricSnapshot = {
   diskTotalBytes?: number | null;
   diskFreeBytes?: number | null;
 };
-type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; severity:string; scope_json?:string };
+type Rule = { id:number; rule_key:string; name:string; metric:string; operator:string; threshold:number; duration_seconds:number; cooldown_seconds:number; severity:string; scope_json?:string };
 
 export function metricValue(rule: Pick<Rule,"metric">, snapshot: MetricSnapshot): number | null {
   if (rule.metric === "cpu_percent") return finite(snapshot.cpuPercent);
@@ -94,6 +94,12 @@ function finite(value: unknown): number | null {
   const n=Number(value);
   return value == null || value === "" || !Number.isFinite(n) ? null : n;
 }
+export function isCooldownActive(lastEventAt:string|null|undefined,nowMs:number,cooldownSeconds:number):boolean {
+  const cooldown=Math.max(0,Number(cooldownSeconds)||0)*1000;
+  if(cooldown<=0||!lastEventAt)return false;
+  const eventMs=new Date(lastEventAt).getTime();
+  return Number.isFinite(eventMs)&&(nowMs-eventMs<cooldown);
+}
 export function matchesRule(value:number,operator:string,threshold:number) {
   switch(operator) {
     case ">": return value > threshold;
@@ -106,7 +112,7 @@ export function matchesRule(value:number,operator:string,threshold:number) {
 }
 
 export async function evaluateAgentMetrics(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
-  const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
+  const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
   const nowIso=now.toISOString(), nowMs=now.getTime();
   for(const rule of rules) {
     if(!matchesAlertScope(rule.scope_json,agentId,ip))continue;
@@ -138,6 +144,10 @@ export async function evaluateAgentMetrics(agentId:string, ip:string|null, snaps
     const dedupeKey="rule:"+rule.rule_key+":"+agentId;
     const existing=await all<any>("SELECT id FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupeKey]);
     let eventId=existing[0]?.id ? Number(existing[0].id) : 0;
+    if(!eventId){
+      const history=await all<any>("SELECT created_at FROM network_events WHERE dedupe_key=? ORDER BY id DESC LIMIT 1",[dedupeKey]);
+      if(history.length&&isCooldownActive(String(history[0].created_at||""),nowMs,rule.cooldown_seconds))continue;
+    }
     if(!eventId) {
       eventId=await runWithId(
         "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
@@ -155,7 +165,7 @@ export async function evaluateScheduledRules(now = new Date()) {
   offlineEvaluationRunning = true;
   try {
     await initDb();
-    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours','agent_version_outdated')");
+    const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours','agent_version_outdated')");
     if (!rules.length) return;
     const clients = await all<any>("SELECT agent_id,ip,last_seen,created_at,agent_version FROM clients");
     const inventoryRows = await all<any>("SELECT agent_id,MAX(collected_at) AS collected_at FROM endpoint_inventory_syncs GROUP BY agent_id");
@@ -200,6 +210,10 @@ export async function evaluateScheduledRules(now = new Date()) {
         const dedupeKey="rule:"+rule.rule_key+":"+client.agent_id;
         const existing=await all<any>("SELECT id FROM network_events WHERE dedupe_key=? AND status<>'Resolved' ORDER BY id DESC LIMIT 1",[dedupeKey]);
         let eventId=existing[0]?.id?Number(existing[0].id):0;
+        if(!eventId){
+          const history=await all<any>("SELECT created_at FROM network_events WHERE dedupe_key=? ORDER BY id DESC LIMIT 1",[dedupeKey]);
+          if(history.length&&isCooldownActive(String(history[0].created_at||""),nowMs,rule.cooldown_seconds))continue;
+        }
         if(!eventId) eventId=await runWithId(
           "INSERT INTO network_events(event_type,severity,title,description,agent_id,ip,created_at,status,dedupe_key,occurrence_count,updated_at) VALUES(?,?,?,?,?,?,?,'New',?,1,?)",
           ["rule:"+rule.rule_key,rule.severity,rule.name,rule.metric === "agent_offline_seconds" ? "مدت عدم دریافت Heartbeat از آستانه " + rule.threshold + " ثانیه عبور کرده است. آخرین مشاهده: " + client.last_seen : "زمان به‌روزرسانی Inventory از آستانه " + rule.threshold + " ساعت عبور کرده است. آخرین جمع‌آوری: " + (inventoryTime || "ثبت نشده"),client.agent_id,client.ip,nowIso,dedupeKey,nowIso]
