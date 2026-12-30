@@ -182,3 +182,13 @@ POST /api/directory   {"action":"sync-users"}
 ## قدم‌های بعدی
 
 HTTPS و در صورت نیاز ایجنت سبک‌تر (Go/.NET) به‌جای Electron.
+
+
+## گزارش‌های مدیریتی و امنیت سازمانی (فازهای ۶ و ۷)
+
+- صفحه `/reports` گزارش‌های تجمیعی سمت سرور را با دوره‌بندی روزانه/هفتگی/ماهانه و بازه‌های ۷/۳۰/۹۰ روز نمایش می‌دهد.
+- خروجی Excel چندبرگه‌ای و CSV از مسیر `/api/reports/export` در دسترس است؛ PDF از گزینه چاپ مرورگر و Save as PDF تولید می‌شود.
+- `/admin-audit` تاریخچه عملیات مدیریتی را نشان می‌دهد.
+- نقش‌های محیط‌محور Admin، Operator و Viewer با حساب‌های Basic Auth مستقل قابل تنظیم‌اند.
+- HTTPS در production اجباری است؛ جزئیات TLS، reverse proxy، Rate Limit، retention و بکاپ در [راهنمای استقرار سازمانی](docs/enterprise-deployment.md) آمده است.
+- SQLite همچنان دیتابیس نسخه جاری برای نصب مرکزی است؛ چند replica، چند Site و PostgreSQL هنوز مرحله توسعه آتی هستند.
