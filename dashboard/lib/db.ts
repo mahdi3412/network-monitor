@@ -323,6 +323,135 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL
   )`);
 
+  // Canonical Asset Registry: an Agent is a collector identity, not the physical asset itself.
+  await rawRun(`CREATE TABLE IF NOT EXISTS assets (
+    asset_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    device_type TEXT NOT NULL DEFAULT 'unknown',
+    lifecycle_status TEXT NOT NULL DEFAULT 'active',
+    confidence REAL NOT NULL DEFAULT 0.1,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS asset_agent_links (
+    asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL UNIQUE,
+    link_reason TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 1,
+    linked_at TEXT NOT NULL,
+    last_confirmed_at TEXT NOT NULL,
+    PRIMARY KEY(asset_id,agent_id)
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS asset_identifiers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
+    identifier_type TEXT NOT NULL,
+    identifier_value TEXT NOT NULL,
+    normalized_value TEXT NOT NULL,
+    source TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.5,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    UNIQUE(asset_id,identifier_type,normalized_value,source)
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS asset_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT REFERENCES assets(asset_id) ON DELETE SET NULL,
+    source_type TEXT NOT NULL,
+    source_ref TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    confidence REAL NOT NULL DEFAULT 0.1,
+    resolution_status TEXT NOT NULL DEFAULT 'resolved',
+    UNIQUE(source_type,source_ref,observed_at)
+  )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS asset_merge_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_asset_id TEXT NOT NULL,
+    target_asset_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  )`);
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_assets_type_status ON assets(device_type,lifecycle_status,last_seen_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_assets_last_seen ON assets(last_seen_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_asset_identifiers_lookup ON asset_identifiers(identifier_type,normalized_value)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_asset_observations_asset_time ON asset_observations(asset_id,observed_at DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_asset_observations_source ON asset_observations(source_type,source_ref)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_asset_agent_links_agent ON asset_agent_links(agent_id)");
+
+  const canonicalMigration = "20261230_002_canonical_asset_registry";
+  const canonicalApplied = await rawAll<any>("SELECT version FROM schema_migrations WHERE version=?", [canonicalMigration]);
+  if (!canonicalApplied.length) {
+    await rawRun("BEGIN IMMEDIATE");
+    try {
+      const now = new Date().toISOString();
+      const existingClients = await rawAll<any>("SELECT agent_id,hostname,mac,serial_number,ip,manufacturer,model,os,last_seen,created_at FROM clients");
+      const clientByMac = new Map<string,any[]>();
+      for (const client of existingClients) {
+        const assetId = "asset-agent:" + String(client.agent_id);
+        const firstSeen = client.created_at || client.last_seen || now;
+        const lastSeen = client.last_seen || now;
+        const displayName = String(client.hostname || client.agent_id);
+        await rawRun("INSERT OR IGNORE INTO assets(asset_id,display_name,device_type,lifecycle_status,confidence,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          [assetId,displayName,"endpoint","active",1,firstSeen,lastSeen,firstSeen,lastSeen]);
+        await rawRun("INSERT OR IGNORE INTO asset_agent_links(asset_id,agent_id,link_reason,confidence,linked_at,last_confirmed_at) VALUES(?,?,?,?,?,?)",
+          [assetId,client.agent_id,"agent_identity",1,firstSeen,lastSeen]);
+        const identifiers:Array<[string,unknown,string,number]> = [
+          ["agent_id",client.agent_id,"agent",1],
+          ["mac",client.mac,"agent",0.9],
+          ["serial",client.serial_number,"agent",0.98],
+          ["hostname",client.hostname,"agent",0.7],
+          ["ip",client.ip,"agent",0.35]
+        ];
+        for (const [kind,value,source,confidence] of identifiers) {
+          const raw=String(value||"").trim();
+          if(!raw)continue;
+          const normalized=kind==="mac"?raw.toLowerCase().replace(/[^0-9a-f]/g,""):raw.toLowerCase();
+          if(!normalized)continue;
+          await rawRun("INSERT OR IGNORE INTO asset_identifiers(asset_id,identifier_type,identifier_value,normalized_value,source,confidence,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?,?)",
+            [assetId,kind,raw,normalized,source,confidence,firstSeen,lastSeen]);
+        }
+        const mac=String(client.mac||"").toLowerCase().replace(/[^0-9a-f]/g,"");
+        if(mac){const matches=clientByMac.get(mac)||[];matches.push(client);clientByMac.set(mac,matches);}
+        await rawRun("INSERT OR IGNORE INTO asset_observations(asset_id,source_type,source_ref,observed_at,evidence_json,confidence,resolution_status) VALUES(?,?,?,?,?,?,?)",
+          [assetId,"agent",String(client.agent_id),lastSeen,JSON.stringify({hostname:client.hostname||null,mac:client.mac||null,serial:client.serial_number||null}),1,"resolved"]);
+      }
+      const discoveredHosts=await rawAll<any>("SELECT id,ip,mac,hostname,device_type,device_vendor,subnet,method,detection_confidence,evidence_json,first_seen,last_seen FROM network_hosts");
+      for (const host of discoveredHosts) {
+        const mac=String(host.mac||"").toLowerCase().replace(/[^0-9a-f]/g,"");
+        const matches=mac?clientByMac.get(mac)||[]:[];
+        const linkedClient=matches.length===1?matches[0]:null;
+        const assetId=linkedClient?"asset-agent:"+String(linkedClient.agent_id):"asset-network-host:"+String(host.id);
+        const firstSeen=host.first_seen||host.last_seen||now;
+        const lastSeen=host.last_seen||host.first_seen||now;
+        if(!linkedClient)await rawRun("INSERT OR IGNORE INTO assets(asset_id,display_name,device_type,lifecycle_status,confidence,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          [assetId,String(host.hostname||host.ip||("Discovered device "+host.id)),String(host.device_type||"unknown"),"active",Math.max(0,Math.min(1,Number(host.detection_confidence)||0.1)),firstSeen,lastSeen,firstSeen,lastSeen]);
+        const evidence={ip:host.ip||null,mac:host.mac||null,hostname:host.hostname||null,vendor:host.device_vendor||null,subnet:host.subnet||null,method:host.method||null,deviceType:host.device_type||null,sourceAgentId:host.agent_id||null,details:host.evidence_json||null};
+        await rawRun("INSERT OR IGNORE INTO asset_observations(asset_id,source_type,source_ref,observed_at,evidence_json,confidence,resolution_status) VALUES(?,?,?,?,?,?,?)",
+          [assetId,"network_discovery",String(host.id),lastSeen,JSON.stringify(evidence),Math.max(0,Math.min(1,Number(host.detection_confidence)||0.1)),linkedClient?"matched_by_unique_mac":"unmatched"]);
+        for(const [kind,value,confidence] of [["mac",host.mac,linkedClient?0.9:0.65],["hostname",host.hostname,0.65],["ip",host.ip,0.35]] as Array<[string,unknown,number]>) {
+          const raw=String(value||"").trim();if(!raw)continue;
+          const normalized=kind==="mac"?raw.toLowerCase().replace(/[^0-9a-f]/g,""):raw.toLowerCase();
+          if(!normalized)continue;
+          await rawRun("INSERT OR IGNORE INTO asset_identifiers(asset_id,identifier_type,identifier_value,normalized_value,source,confidence,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?,?)",
+            [assetId,kind,raw,normalized,"network_discovery",confidence,firstSeen,lastSeen]);
+        }
+        await rawRun("UPDATE assets SET last_seen_at=CASE WHEN last_seen_at<? THEN ? ELSE last_seen_at END,updated_at=? WHERE asset_id=?",
+          [lastSeen,lastSeen,now,assetId]);
+      }
+      await rawRun("INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)",[canonicalMigration,now]);
+      await rawRun("COMMIT");
+    } catch(error) {
+      await rawRun("ROLLBACK").catch(()=>undefined);
+      throw error;
+    }
+  }
+
   await rawRun(`CREATE TABLE IF NOT EXISTS directory_computers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
