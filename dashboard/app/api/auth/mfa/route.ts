@@ -1,6 +1,6 @@
 import {NextResponse} from "next/server.js";
 import {all,initDb,run} from "../../../../../lib/db";
-import {verifyAdminPassword} from "../../../../../lib/admin-users";
+import {verifyAdminPassword,revokeAdminSessions} from "../../../../../lib/admin-users";
 import {createRecoveryCodes,decryptMfaSecret,encryptMfaSecret,generateMfaSecret,verifyTotpCode,consumeRecoveryCode} from "../../../../../lib/admin-mfa";
 import {recordAdminAudit} from "../../../../../lib/admin-audit";
 
@@ -39,6 +39,7 @@ export async function PATCH(request:Request){
    const secret=decryptMfaSecret(user.mfa_pending_secret_encrypted);
    if(!verifyTotpCode(secret,code))return json({error:"کد برنامه احراز هویت معتبر نیست."},400);
    const recovery=createRecoveryCodes();
+   try{await revokeAdminSessions(username);}catch(error){console.error("MFA session revocation unavailable",error);return json({error:"سرویس ابطال نشست در دسترس نیست؛ MFA فعال نشد."},503);}
    await run("UPDATE admin_users SET mfa_enabled=1,mfa_secret_encrypted=mfa_pending_secret_encrypted,mfa_pending_secret_encrypted=NULL,mfa_recovery_codes_hash=?,updated_at=? WHERE id=?",[JSON.stringify(recovery.hashes),new Date().toISOString(),user.id]);
    await recordAdminAudit({actor:username,action:"admin_mfa_enabled",resourceType:"admin_user",resourceId:String(user.id),details:{recoveryCodesIssued:recovery.codes.length}});
    return json({ok:true,recoveryCodes:recovery.codes});
@@ -51,6 +52,7 @@ export async function PATCH(request:Request){
    if(!verifyTotpCode(secret,code)){
     const consumed=consumeRecoveryCode(recoveryHashes,code);if(!consumed)return json({error:"کد احراز هویت یا بازیابی معتبر نیست."},401);recoveryHashes=consumed;
    }
+   try{await revokeAdminSessions(username);}catch(error){console.error("MFA session revocation unavailable",error);return json({error:"سرویس ابطال نشست در دسترس نیست؛ MFA غیرفعال نشد."},503);}
    await run("UPDATE admin_users SET mfa_enabled=0,mfa_secret_encrypted=NULL,mfa_pending_secret_encrypted=NULL,mfa_recovery_codes_hash=NULL,updated_at=? WHERE id=?",[new Date().toISOString(),user.id]);
    await recordAdminAudit({actor:username,action:"admin_mfa_disabled",resourceType:"admin_user",resourceId:String(user.id),details:{usedRecoveryCode:!verifyTotpCode(secret,code)}});
    return json({ok:true});
