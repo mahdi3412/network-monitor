@@ -22,6 +22,9 @@ test("database user can be created, sign in, receive a role session and change p
 
     const signedIn=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:initialPassword})}));
     assert.equal(signedIn.status,200);
+    const loginAudit=await all<any>("SELECT action,actor,resource_type FROM admin_audit_log WHERE action='admin_login_success' AND resource_id=? ORDER BY id DESC LIMIT 1",[String(userId)]);
+    assert.equal(loginAudit[0]?.actor,username);
+    assert.equal(loginAudit[0]?.resource_type,"admin_session");
     const cookie=String(signedIn.headers.get("set-cookie")||"").match(/nm_session=([^;]+)/)?.[1];
     assert.ok(cookie);
     const firstLogin=await middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{cookie:"nm_session="+cookie}}));
@@ -36,6 +39,9 @@ test("database user can be created, sign in, receive a role session and change p
     assert.equal(session.headers.get("x-middleware-request-x-network-monitor-role"),"operator");
     const oldLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:initialPassword})}));
     assert.equal(oldLogin.status,401);
+    const failedAudit=await all<any>("SELECT action,details_json FROM admin_audit_log WHERE action='admin_login_failed' AND resource_id=? ORDER BY id DESC LIMIT 1",[username]);
+    assert.equal(failedAudit[0]?.action,"admin_login_failed");
+    assert.match(String(failedAudit[0]?.details_json||""),/invalid_password/);
     const newLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:nextPassword})}));
     assert.equal(newLogin.status,200);
   }finally{
