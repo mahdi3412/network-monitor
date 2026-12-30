@@ -4,7 +4,7 @@ const rateBuckets = new Map<string,{startedAt:number;count:number}>();
 function rateLimit(request:NextRequest,limit:number,windowMs:number,bucket:string){
  const trustedProxy=process.env.TRUST_PROXY_HEADERS==="true";
  const forwarded=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
- const ip=forwarded||request.headers.get("x-real-ip")||"unknown";
+ const ip=forwarded||(trustedProxy?(request.headers.get("x-real-ip")||"unknown"):"shared-direct-origin");
  const key=ip+"|"+bucket;
  const now=Date.now();
  let state=rateBuckets.get(key);
@@ -40,7 +40,9 @@ export function middleware(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/api/") && !["/api/heartbeat","/api/endpoint-inventory","/api/health"].includes(request.nextUrl.pathname)) {
     const isScan = request.nextUrl.pathname === "/api/network-scan";
     const isAuth = request.nextUrl.pathname.startsWith("/api/admin-auth");
-    const limit = isAuth ? 10 : isScan ? 6 : Math.max(30, Math.min(600, Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120)));
+    const configuredLimit=Number(process.env.API_RATE_LIMIT_PER_MINUTE||120);
+    const baseLimit=Number.isFinite(configuredLimit)?Math.max(30,Math.min(600,Math.floor(configuredLimit))):120;
+    const limit = isAuth ? 10 : isScan ? 6 : baseLimit;
     const windowMs = isAuth ? 15*60*1000 : 60*1000;
     const retry = rateLimit(request,limit,windowMs,isAuth?"auth":isScan?"scan":"api");
     if (retry !== null) return secureHeaders(new NextResponse("Rate limit exceeded.", { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } }));
