@@ -28,9 +28,9 @@ test("canonical asset list and detail APIs return server-filtered identifiers an
     const missing=await getAsset(new Request("http://localhost/api/assets/missing"),{params:Promise.resolve({assetId:"missing"})});
     assert.equal(missing.status,404);
   }finally{
+    await run("DELETE FROM asset_identifiers WHERE asset_id=?",[id]);
+    await run("DELETE FROM asset_observations WHERE asset_id=?",[id]);
+    await run("DELETE FROM asset_agent_links WHERE agent_id=?",["test-assets-agent"]);
     await run("DELETE FROM assets WHERE asset_id=?",[id]);
-    await run("DELETE FROM asset_agent_links WHERE agent_id=? ",["test-assets-agent"]);
-    const orphan=await all<any>("SELECT id FROM asset_observations WHERE source_ref='api-fixture'");
-    for(const row of orphan)await run("DELETE FROM asset_observations WHERE id=?",[row.id]);
   }
 });
