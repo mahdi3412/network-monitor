@@ -17,8 +17,8 @@ export function verifyAdminPassword(password:string,encoded:string):boolean{
     return timingSafeEqual(actual,expected);
   }catch{return false;}
 }
-export function createAdminSessionToken(input:{username:string;role:AdminRole;secret:string;expiresInSeconds?:number}):string{
-  const payload=Buffer.from(JSON.stringify({sub:input.username,role:input.role,exp:Math.floor(Date.now()/1000)+(input.expiresInSeconds||8*60*60)})).toString("base64url");
+export function createAdminSessionToken(input:{username:string;role:AdminRole;secret:string;expiresInSeconds?:number;mustChangePassword?:boolean}):string{
+  const payload=Buffer.from(JSON.stringify({sub:input.username,role:input.role,pwdChangeRequired:Boolean(input.mustChangePassword),exp:Math.floor(Date.now()/1000)+(input.expiresInSeconds||8*60*60)})).toString("base64url");
   const signature=createHmac("sha256",input.secret).update(payload).digest("base64url");
   return payload+"."+signature;
 }
