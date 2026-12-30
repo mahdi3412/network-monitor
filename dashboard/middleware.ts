@@ -88,7 +88,17 @@ async function verifyAdminSession(token:string){
   const valid=await crypto.subtle.verify("HMAC",key,decodeBase64Url(signature),new TextEncoder().encode(payload));
   if(!valid)return null;
   const data=JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
-  if(typeof data.sub!=="string"||!["admin","operator","viewer"].includes(data.role)||!Number.isFinite(data.exp)||data.exp<=Math.floor(Date.now()/1000))return null;
+  if(typeof data.sub!=="string"||!["admin","operator","viewer"].includes(data.role)||!Number.isFinite(data.exp)||data.exp<=Math.floor(Date.now()/1000)||!Number.isSafeInteger(data.ver)||data.ver<0)return null;
+  const redisUrl=(process.env.UPSTASH_REDIS_REST_URL||"").replace(/\\/$/,"");
+  const redisToken=process.env.UPSTASH_REDIS_REST_TOKEN||"";
+  if(!redisUrl.startsWith("https://")||!redisToken)return {unavailable:true};
+  const response=await fetch(redisUrl,{method:"POST",headers:{"Authorization":"Bearer "+redisToken,"Content-Type":"application/json"},body:JSON.stringify(["GET","network-monitor:session-version:"+data.sub.toLowerCase()]),cache:"no-store"});
+  if(!response.ok)return {unavailable:true};
+  const result=await response.json() as {result?:unknown};
+  if(!Object.prototype.hasOwnProperty.call(result,"result"))return {unavailable:true};
+  const current=result.result===null?0:Number(result.result);
+  if(!Number.isSafeInteger(current)||current<0)return {unavailable:true};
+  if(current!==data.ver)return null;
   return {username:data.sub,role:data.role,mustChangePassword:Boolean(data.pwdChangeRequired)};
  }catch{return null;}
 }
@@ -139,7 +149,9 @@ export async function middleware(request: NextRequest) {
   ].filter((item) => item.username && item.password.length >= 20 && !item.username.includes(":") && item.username !== "change-this-admin" && item.password !== "replace-with-a-long-random-password");
 
   const publicLoginPath=request.nextUrl.pathname==="/login"||request.nextUrl.pathname==="/api/auth/login";
-  const session=await verifyAdminSession(readCookie(request,"nm_session"));
+  const sessionResult=await verifyAdminSession(readCookie(request,"nm_session"));
+  if(sessionResult&&"unavailable" in sessionResult)return secureHeaders(new NextResponse("Shared session service is unavailable.",{status:503,headers:{"Retry-After":"30","Cache-Control":"no-store"}}));
+  const session=sessionResult;
   const basicMatch=identities.find((item)=>request.headers.get("authorization")===basicToken(item.username,item.password));
   const matched=session?{role:session.role,username:session.username}:basicMatch;
 
