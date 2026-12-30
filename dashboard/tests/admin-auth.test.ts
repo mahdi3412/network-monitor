@@ -101,5 +101,9 @@ test("administrator subnet allow-list is enforced only with trusted proxy client
  assert.equal(allowed.headers.get("x-middleware-next"),"1");
  const denied=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"203.0.113.7"}}));
  assert.equal(denied.status,403);
+ process.env.ADMIN_INTERNAL_API_TOKEN="internal-api-token-that-is-at-least-32-characters";
+ const internal=middleware(new NextRequest("http://localhost:3000/api/scan-settings",{method:"GET",headers:{authorization,"x-network-monitor-internal-token":process.env.ADMIN_INTERNAL_API_TOKEN}}));
+ assert.equal(internal.headers.get("x-middleware-next"),"1");
+ delete process.env.ADMIN_INTERNAL_API_TOKEN;
  delete process.env.TRUST_PROXY_HEADERS;delete process.env.REQUIRE_HTTPS;delete process.env.ADMIN_ALLOWED_CIDRS;
 });
