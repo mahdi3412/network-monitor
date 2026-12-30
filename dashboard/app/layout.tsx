@@ -17,6 +17,7 @@ const navigation = [
     { label: "پایش زنده", href: "/monitoring", icon: "◌", enabled: true }
   ]},
   { section: "دارایی‌ها", items: [
+    { label: "دفتر مرکزی دارایی‌ها", href: "/assets", icon: "▣", enabled: true },
     { label: "سیستم‌ها و کلاینت‌ها", href: "/clients", icon: "▣", enabled: true },
     { label: "موجودی نرم‌افزار", href: "/software", icon: "▤", enabled: true },
     { label: "نرم‌افزارهای مشترک", href: "/software/common", icon: "▥", enabled: true },
