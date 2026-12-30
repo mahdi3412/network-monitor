@@ -1,6 +1,7 @@
 import net from "node:net";
 import {NextResponse} from "next/server";
 import {all,initDb,run,runWithId} from "../../../lib/db";
+import {recordAdminAudit} from "../../../lib/admin-audit";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const revalidate=0;
@@ -32,6 +33,7 @@ export async function POST(request:Request){
   const now=new Date().toISOString();
   const id=await runWithId("INSERT INTO monitoring_targets(name,kind,host,port,query_name,interval_seconds,timeout_ms,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
    [v.name,v.kind,v.host,v.port,v.kind==="dns"?v.queryName:null,v.interval,v.timeout,v.enabled,now,now]);
+  await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"monitoring_target_create",resourceType:"monitoring_target",resourceId:String(id),details:{name:v.name,kind:v.kind,host:v.host,port:v.port,enabled:Boolean(v.enabled)}});
   return NextResponse.json({ok:true,id},{status:201});
  }catch{return NextResponse.json({error:"ذخیره Probe ناموفق بود."},{status:500});}
 }
@@ -44,6 +46,7 @@ export async function PATCH(request:Request){
   if(v.enabled){const count=await all<any>("SELECT COUNT(*) AS count FROM monitoring_targets WHERE enabled=1 AND id<>?",[id]);if(Number(count[0]?.count||0)>=20)return NextResponse.json({error:"حداکثر ۲۰ هدف پایش هم‌زمان مجاز است."},{status:409});}
   await run("UPDATE monitoring_targets SET name=?,kind=?,host=?,port=?,query_name=?,interval_seconds=?,timeout_ms=?,enabled=?,updated_at=? WHERE id=?",
    [v.name,v.kind,v.host,v.port,v.kind==="dns"?v.queryName:null,v.interval,v.timeout,v.enabled,new Date().toISOString(),id]);
+  await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"monitoring_target_update",resourceType:"monitoring_target",resourceId:String(id),details:{name:v.name,kind:v.kind,host:v.host,port:v.port,enabled:Boolean(v.enabled)}});
   return NextResponse.json({ok:true});
  }catch{return NextResponse.json({error:"به‌روزرسانی Probe ناموفق بود."},{status:500});}
 }
@@ -52,7 +55,9 @@ export async function DELETE(request:Request){
   await initDb();const id=Number(new URL(request.url).searchParams.get("id"));
   if(!Number.isSafeInteger(id)||id<=0)return NextResponse.json({error:"شناسه نامعتبر است."},{status:400});
   const now=new Date().toISOString();
+  const target=await all<any>("SELECT name,kind,host,port FROM monitoring_targets WHERE id=?",[id]);
   await run("UPDATE monitoring_targets SET enabled=0,updated_at=? WHERE id=?",[now,id]);
+  await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"monitoring_target_disable",resourceType:"monitoring_target",resourceId:String(id),details:{name:target[0]?.name||null,kind:target[0]?.kind||null,host:target[0]?.host||null,port:target[0]?.port||null}});
   const active=await all<any>("SELECT id,status FROM network_events WHERE dedupe_key=? AND status<>'Resolved'",["probe:"+id]);
   for(const event of active){
     await run("UPDATE network_events SET status='Resolved',resolved_at=?,updated_at=? WHERE id=?",[now,now,event.id]);

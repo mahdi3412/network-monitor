@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server.js";
 import { GET as getSummary } from "../summary/route";
 import { createXlsx } from "../../../../lib/xlsx";
+import { recordAdminAudit } from "../../../../lib/admin-audit";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -28,6 +29,8 @@ export async function GET(request:Request){
    {name:"Availability monthly",rows:[["Month","Checks","Successful"],...data.trends.serviceAvailability.monthly.map((x:any)=>[x.day,x.checks,x.successful])]}
   ];
   const format=new URL(request.url).searchParams.get("format")||"xlsx";
+  if(format!=="csv"&&format!=="xlsx")return NextResponse.json({error:"format must be csv or xlsx"}, {status:400});
+  await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"report_export",resourceType:"management_report",details:{format,window:data.window||null}});
   const day=new Date().toISOString().slice(0,10);
   if(format==="csv"){
    const rows=sheets[0].rows;

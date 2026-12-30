@@ -61,4 +61,7 @@ test("management report export returns a multi-sheet XLSX attachment",async()=>{
  assert.match(response.headers.get("content-type")||"",/spreadsheetml/);
  const bytes=Buffer.from(await response.arrayBuffer());
  assert.equal(bytes.readUInt32LE(0),0x04034b50);
+ const audit=await all<any>("SELECT action,resource_type,details_json FROM admin_audit_log WHERE action='report_export' AND resource_type='management_report' ORDER BY id DESC LIMIT 1");
+ assert.equal(audit[0]?.action,"report_export");
+ assert.match(String(audit[0]?.details_json||""),/xlsx/);
 });
