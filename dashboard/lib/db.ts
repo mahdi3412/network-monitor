@@ -43,10 +43,11 @@ function rawRun(sql: string, params: any[] = []): Promise<void> {
 }
 
 async function applySchemaMigration(version:string,operation:()=>Promise<void>):Promise<boolean>{
-  const applied=await rawAll<any>("SELECT version FROM schema_migrations WHERE version=?",[version]);
-  if(applied.length)return false;
   await rawRun("BEGIN IMMEDIATE");
   try{
+    // Re-check only after acquiring the write lock so concurrent startup processes cannot run one migration twice.
+    const applied=await rawAll<any>("SELECT version FROM schema_migrations WHERE version=?",[version]);
+    if(applied.length){await rawRun("COMMIT");return false;}
     await operation();
     await rawRun("INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)",[version,new Date().toISOString()]);
     await rawRun("COMMIT");
