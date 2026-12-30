@@ -33,6 +33,8 @@ test("TOTP follows RFC 6238, encrypts secrets and consumes recovery codes once",
 
 test("database account can enroll TOTP, complete MFA login and use a one-time recovery code",async()=>{
  await initDb();
+ const migrations=await all<any>("SELECT version,COUNT(*) AS count FROM schema_migrations WHERE version IN ('20261230_002_canonical_asset_registry','20261230_003_asset_merge_lifecycle','20261230_005_admin_totp_mfa') GROUP BY version");
+ assert.deepEqual(migrations.map(x=>x.version).sort(),["20261230_002_canonical_asset_registry","20261230_003_asset_merge_lifecycle","20261230_005_admin_totp_mfa"].sort());
  const username="mfa-ci-"+Date.now(),password="mfa-ci-strong-password-2026";
  process.env.ADMIN_SESSION_SECRET="ci-mfa-session-secret-at-least-32-characters";
  process.env.ADMIN_MFA_ENCRYPTION_KEY="b".repeat(64);
