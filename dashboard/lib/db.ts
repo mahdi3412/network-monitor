@@ -390,6 +390,11 @@ export function initDb(): Promise<void> {
     await rawRun("BEGIN IMMEDIATE");
     try {
       const now = new Date().toISOString();
+      // This migration runs before the legacy hardware-column compatibility block below.
+      const canonicalClientColumns=await rawAll<any>("PRAGMA table_info(clients)");
+      for(const [name,type] of [["serial_number","TEXT"],["manufacturer","TEXT"],["model","TEXT"]] as Array<[string,string]>) {
+        if(!canonicalClientColumns.some((column)=>column.name===name))await rawRun(`ALTER TABLE clients ADD COLUMN ${name} ${type}`);
+      }
       const existingClients = await rawAll<any>("SELECT agent_id,hostname,mac,serial_number,ip,manufacturer,model,os,last_seen,created_at FROM clients");
       const clientByMac = new Map<string,any[]>();
       for (const client of existingClients) {
