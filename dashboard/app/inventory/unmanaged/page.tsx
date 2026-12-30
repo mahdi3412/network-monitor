@@ -14,6 +14,7 @@ type Row = {
   first_seen: string;
   last_seen: string;
   online: boolean;
+  asset_id?: string | null;
 };
 
 type Result = {
@@ -36,6 +37,7 @@ const COLUMNS: Array<{ key: string; label: string; sort?: string }> = [
   { key: "online", label: "وضعیت", sort: "last_seen" },
   { key: "ip", label: "IP", sort: "ip" },
   { key: "hostname", label: "نام", sort: "hostname" },
+  { key: "asset_id", label: "دارایی" },
   { key: "mac", label: "MAC", sort: "mac" },
   { key: "device_type", label: "نوع دستگاه", sort: "device_type" },
   { key: "services", label: "سرویس‌ها" },
@@ -263,6 +265,7 @@ export default function UnmanagedPage() {
                 </td>
                 <td>{row.ip}</td>
                 <td>{row.hostname || "-"}</td>
+                <td>{row.asset_id ? <a href={"/assets/"+encodeURIComponent(row.asset_id)}>مشاهده دارایی</a> : "تطبیق نشده"}</td>
                 <td>{row.mac || "-"}</td>
                 <td>{TYPE_LABEL[row.device_type || "unknown"] || row.device_type}</td>
                 <td>
