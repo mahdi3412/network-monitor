@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     const where: string[] = [];
     const args: any[] = [];
     if (q) {
-      where.push("(a.display_name LIKE ? OR a.asset_id LIKE ? OR EXISTS (SELECT 1 FROM asset_identifiers ai WHERE ai.asset_id=a.asset_id AND (ai.identifier_value LIKE ? OR ai.normalized_value LIKE ?)))");
+      where.push("(a.display_name LIKE ? ESCAPE '\\' OR a.asset_id LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM asset_identifiers ai WHERE ai.asset_id=a.asset_id AND (ai.identifier_value LIKE ? ESCAPE '\\' OR ai.normalized_value LIKE ? ESCAPE '\\')))");
       const term = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
       args.push(term, term, term, term);
     }
