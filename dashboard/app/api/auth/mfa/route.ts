@@ -1,8 +1,8 @@
 import {NextResponse} from "next/server.js";
-import {all,initDb,run} from "../../../../../lib/db";
-import {verifyAdminPassword,revokeAdminSessions} from "../../../../../lib/admin-users";
-import {createRecoveryCodes,decryptMfaSecret,encryptMfaSecret,generateMfaSecret,verifyTotpCode,consumeRecoveryCode} from "../../../../../lib/admin-mfa";
-import {recordAdminAudit} from "../../../../../lib/admin-audit";
+import {all,initDb,run} from "../../../../lib/db";
+import {verifyAdminPassword,revokeAdminSessions} from "../../../../lib/admin-users";
+import {createRecoveryCodes,decryptMfaSecret,encryptMfaSecret,generateMfaSecret,verifyTotpCode,consumeRecoveryCode} from "../../../../lib/admin-mfa";
+import {recordAdminAudit} from "../../../../lib/admin-audit";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
