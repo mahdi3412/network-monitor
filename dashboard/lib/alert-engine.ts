@@ -1,5 +1,6 @@
 import { all, initDb, run, runWithId } from "./db";
 import { isOutdatedVersion } from "./software-version";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 async function auditSystemTransition(eventId:number,newStatus:string,action:string,nowIso:string) {
   const rows=await all<any>("SELECT status FROM network_events WHERE id=? LIMIT 1",[eventId]);
@@ -202,6 +203,7 @@ export async function evaluateAgentMetrics(agentId:string,ip:string|null,snapsho
 
 let offlineEvaluationRunning = false;
 export async function evaluateScheduledRules(now = new Date()) {
+  const lock=await withDistributedJobLock("scheduled-alert-rules",async()=>{
   if (offlineEvaluationRunning) return;
   offlineEvaluationRunning = true;
   try {
@@ -257,6 +259,8 @@ export async function evaluateScheduledRules(now = new Date()) {
       }
     }
   } finally { offlineEvaluationRunning = false; }
+  });
+  if(!lock.acquired)return;
 }
 
 export const evaluateOfflineAgents = evaluateScheduledRules;
