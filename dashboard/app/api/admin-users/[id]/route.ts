@@ -7,6 +7,7 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const revalidate=0;
 const json=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{"Cache-Control":"no-store"}});
+function sourceIp(request:Request){return process.env.TRUST_PROXY_HEADERS==="true"?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim().slice(0,80)||null:null;}
 
 export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}){
   try{
@@ -26,7 +27,7 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
     const securityChanged=role!==user.role||isActive!==Boolean(user.is_active);
     if(securityChanged){try{await revokeAdminSessions(user.username);}catch(error){console.error("admin session revocation unavailable",error);return json({error:"سرویس ابطال نشست در دسترس نیست؛ تغییر امنیتی انجام نشد."},503);}}
     await run("UPDATE admin_users SET role=?,is_active=?,display_name=?,updated_at=? WHERE id=?",[role,isActive?1:0,displayName,new Date().toISOString(),id]);
-    await recordAdminAudit({actor,action:"admin_user_update",resourceType:"admin_user",resourceId:String(id),details:{role,isActive,displayName}});
+    await recordAdminAudit({actor,action:"admin_user_update",resourceType:"admin_user",resourceId:String(id),details:{role,isActive,displayName},sourceIp:sourceIp(request)});
     return json({ok:true});
   }catch(error){console.error("admin user update failed",error);return json({error:"به‌روزرسانی کاربر ناموفق بود."},500);}
 }
