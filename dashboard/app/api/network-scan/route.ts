@@ -50,9 +50,9 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request:Request) {
   const accepted = cancelServerScan();
-  if(accepted) await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"network_scan_cancel_requested",resourceType:"network_scan",sourceIp:null});
+  if(accepted) await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"network_scan_cancel_requested",resourceType:"network_scan",sourceIp:request.headers.get("x-real-ip")});
   return NextResponse.json({
     ok: accepted,
     requested: accepted,
