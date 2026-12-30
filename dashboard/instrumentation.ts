@@ -1,6 +1,3 @@
-import { execFile } from "node:child_process";
-import path from "node:path";
-
 function isTrue(value: string | undefined): boolean {
   return ["1", "true", "yes", "on"].includes(
     String(value || "").toLowerCase()
@@ -136,20 +133,6 @@ export async function register(): Promise<void> {
     }
   };
   setTimeout(triggerRetention, 90_000);
-
-  // Optional daily SQLite backup. Keep it disabled until the operator configures a durable backup volume.
-  if (isTrue(process.env.BACKUP_ENABLED)) {
-    const triggerBackup = (): void => {
-      const script = path.join(process.cwd(), "dashboard", "scripts", "backup.mjs");
-      execFile(process.execPath, [script], { cwd: process.cwd(), env: process.env }, (error, stdout, stderr) => {
-        if (error) console.error("[network-monitor] Scheduled backup failed:", stderr || error.message);
-        else console.log("[network-monitor] Scheduled backup completed:", String(stdout).trim());
-      });
-      const hours = Math.max(1, Math.min(168, Number(process.env.BACKUP_INTERVAL_HOURS || 24)));
-      setTimeout(triggerBackup, hours * 60 * 60 * 1000);
-    };
-    setTimeout(triggerBackup, 120_000);
-  }
 
 
   // همگام‌سازی دوره‌ای کاربران و در صورت درخواست، کامپیوترهای Active Directory.
