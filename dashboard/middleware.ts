@@ -44,16 +44,58 @@ function ipv4Number(value:string):number|null{
  for(const part of parts){if(!/^(0|[1-9]\d{0,2})$/.test(part))return null;const n=Number(part);if(n>255)return null;result=(result*256+n)>>>0;}
  return result>>>0;
 }
+function ipv6Number(value:string):bigint|null{
+ let input=value.toLowerCase();
+ if(!input||input.includes("%")||!input.includes(":"))return null;
+ const lastColon=input.lastIndexOf(":");
+ const dotted=input.slice(lastColon+1);
+ if(dotted.includes(".")){
+  const v4=ipv4Number(dotted);if(v4===null)return null;
+  const hi=((v4>>>16)&0xffff).toString(16),lo=(v4&0xffff).toString(16);
+  input=input.slice(0,lastColon+1)+hi+":"+lo;
+ }
+ if((input.match(/::/g)||[]).length>1)return null;
+ const compressed=input.includes("::");
+ const halves=compressed?input.split("::"):[input,""];
+ if(halves.length!==2)return null;
+ const parse=(part:string):number[]=>{
+  if(!part)return [];
+  return part.split(":").map(group=>/^[0-9a-f]{1,4}$/.test(group)?parseInt(group,16):-1);
+ };
+ const left=parse(halves[0]),right=parse(halves[1]);
+ if([...left,...right].some(n=>n<0))return null;
+ let groups:number[];
+ if(compressed){
+  const missing=8-left.length-right.length;
+  if(missing<1)return null;
+  groups=[...left,...Array(missing).fill(0),...right];
+ }else{
+  groups=left;
+  if(groups.length!==8)return null;
+ }
+ if(groups.length!==8)return null;
+ return groups.reduce((result,group)=>(result<<16n)|BigInt(group),0n);
+}
 function ipAllowed(ip:string,cidrs:string[]){
  const address=ipv4Number(ip);
- if(address===null)return false;
- return cidrs.some((entry)=>{
-  const [network,prefixText]=entry.trim().split("/");
+ if(address!==null)return cidrs.some(entry=>{
+  const [network,prefixText,...extra]=entry.trim().split("/");
+  if(extra.length)return false;
   const base=ipv4Number(network);
   const prefix=prefixText===undefined?32:Number(prefixText);
   if(base===null||!Number.isInteger(prefix)||prefix<0||prefix>32)return false;
   const mask=prefix===0?0:(0xffffffff<<(32-prefix))>>>0;
   return (address&mask)===(base&mask);
+ });
+ const address6=ipv6Number(ip);if(address6===null)return false;
+ return cidrs.some(entry=>{
+  const [network,prefixText,...extra]=entry.trim().split("/");
+  if(extra.length)return false;
+  const base=ipv6Number(network);
+  const prefix=prefixText===undefined?128:Number(prefixText);
+  if(base===null||!Number.isInteger(prefix)||prefix<0||prefix>128)return false;
+  const mask=prefix===0?0n:((1n<<BigInt(prefix))-1n)<<(128n-BigInt(prefix));
+  return (address6&mask)===(base&mask);
  });
 }
 
