@@ -6,7 +6,8 @@ async function rateLimit(request:NextRequest,limit:number,windowMs:number,bucket
  const forwarded=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
  const ip=forwarded||(trustedProxy?(request.headers.get("x-real-ip")||"unknown"):"shared-direct-origin");
  const key=ip+"|"+bucket;
- const redisUrl=(process.env.UPSTASH_REDIS_REST_URL||"").replace(/\\/$/,"");
+ const configuredRedisUrl=process.env.UPSTASH_REDIS_REST_URL||"";
+ const redisUrl=configuredRedisUrl.endsWith("/")?configuredRedisUrl.slice(0,-1):configuredRedisUrl;
  const redisToken=process.env.UPSTASH_REDIS_REST_TOKEN||"";
  if(redisUrl||redisToken){
   if(!redisUrl.startsWith("https://")||!redisToken)return "unavailable";
