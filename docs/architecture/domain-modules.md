@@ -97,12 +97,16 @@ Monitoring Engine --> Alert Engine ---------------------------------+--> Reporti
 Administration ---------------------------> Audit / Policy / Access
 ```
 
-## وضعیت پیاده‌سازی
+## وضعیت پیاده‌سازی (پس از PRهای #90 تا #95)
 
-- Agent Manager، Endpoint Inventory، Discovery Engine، Topology، Monitoring، Alerting و Reporting هر کدام جریان داده و APIهای جداگانه دارند.
-- `clients` و `network_hosts` فعلاً دو جریان متمایز برای Agentها و میزبان‌های کشف‌شده هستند.
-- نگاشت برخی هویت‌ها در queryهای unmanaged انجام می‌شود؛ این هنوز معادل canonical asset registry با merge/unmerge، شناسه پایدار و provenance کامل نیست.
-- ساخت `assets`, `asset_agent_links`, `asset_identifiers` و `asset_observations` باید در migration مستقل و با backfill قابل اعتبارسنجی انجام شود؛ مهاجرت بدون تست تطبیق و rollback نباید روی دیتابیس عملیاتی اجرا شود.
+- Canonical Asset Registry در `main` فعال است: جدول‌های `assets`, `asset_agent_links`, `asset_identifiers`, `asset_observations` و `asset_merge_history` با migration تراکنشی و backfill اولیه ایجاد شده‌اند.
+- Agent Manager و Asset دو موجودیت مستقل‌اند. Agentهای موجود به Assetهای endpoint وصل می‌شوند؛ میزبان‌های کشف‌شده بدون تطبیق یکتا، Asset مستقل می‌گیرند.
+- Discovery host فقط وقتی به Asset Agentدار وصل می‌شود که MAC معتبر آن دقیقاً با یک Agent record تطبیق کند. IP و hostname به‌تنهایی merge قطعی ایجاد نمی‌کنند.
+- merge/unmerge مدیریتی تراکنشی و auditشده است. Asset مبدأ حذف نمی‌شود؛ در حالت `merged` نگه داشته می‌شود. شناسه‌ها و مشاهدات متعارض جابه‌جا نمی‌شوند و عملیات unmerge در صورت تعارض جدید با خطای امن متوقف می‌شود.
+- صفحه دفتر دارایی و APIهای جستجو/جزئیات سمت سرور شناسه‌ها، منابع، confidence، Agent links و observations را نمایش می‌دهند.
+- توپولوژی، فهرست کلاینت‌ها، دستگاه‌های بدون Agent، رخدادهای شبکه و خروجی‌های Inventory به `asset_id` متصل شده‌اند؛ MAC مبهم به Asset دلخواه نسبت داده نمی‌شود.
+- هنوز تطبیق جامع Serial/BIOS UUID/AD در همه منابع، حل تعارض چندمنبعی، مهاجرت کامل همه سری‌های تاریخی Monitoring/Reporting به `asset_id` و ابزار review دستی برای موارد مبهم باقی است.
+- قبل از اجرای backfill روی دیتابیس عملیاتی، بکاپ معتبر تهیه و تعداد Assetها/شناسه‌ها/Agent links با snapshotهای قبلی تطبیق داده شود.
 
 ## SQLite و مسیر PostgreSQL
 
