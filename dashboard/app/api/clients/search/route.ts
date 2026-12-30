@@ -132,7 +132,7 @@ export async function GET(req: Request) {
     const [countRows, rows] = await Promise.all([
       all<any>("SELECT COUNT(*) AS total FROM clients c" + clause,args),
       all<any>(
-        "SELECT c.id,c.agent_id,c.ip,c.mac,c.hostname,c.username,c.first_name,c.last_name,c.personnel_id,c.os,c.os_version,c.cpu,c.ram_mb,c.gateway,c.dns,c.adapter,c.agent_version,c.last_seen,c.manufacturer,c.model,c.serial_number,c.bios_version,c.last_boot,c.disk_total_gb,c.disk_free_gb,c.domain,c.domain_joined FROM clients c" + clause + " ORDER BY " + orderBy + " " + direction + ",c.agent_id ASC LIMIT ? OFFSET ?",
+        "SELECT c.id,c.agent_id,c.ip,c.mac,c.hostname,c.username,c.first_name,c.last_name,c.personnel_id,c.os,c.os_version,c.cpu,c.ram_mb,c.gateway,c.dns,c.adapter,c.agent_version,c.last_seen,c.manufacturer,c.model,c.serial_number,c.bios_version,c.last_boot,c.disk_total_gb,c.disk_free_gb,c.domain,c.domain_joined,(SELECT al.asset_id FROM asset_agent_links al WHERE al.agent_id=c.agent_id LIMIT 1) AS asset_id FROM clients c" + clause + " ORDER BY " + orderBy + " " + direction + ",c.agent_id ASC LIMIT ? OFFSET ?",
         [...args,pageSize,(page-1)*pageSize]
       )
     ]);
