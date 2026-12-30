@@ -23,7 +23,7 @@ export function createAdminSessionToken(input:{username:string;role:AdminRole;se
   return payload+"."+signature;
 }
 
-function sessionRedisConfig(){const url=(process.env.UPSTASH_REDIS_REST_URL||"").replace(/\\/$/,"");const token=process.env.UPSTASH_REDIS_REST_TOKEN||"";return url.startsWith("https://")&&token?{url,token}:null;}
+function sessionRedisConfig(){const configuredUrl=process.env.UPSTASH_REDIS_REST_URL||"";const url=configuredUrl.endsWith("/")?configuredUrl.slice(0,-1):configuredUrl;const token=process.env.UPSTASH_REDIS_REST_TOKEN||"";return url.startsWith("https://")&&token?{url,token}:null;}
 async function sessionRedisCommand(command:string[]):Promise<unknown>{
  const config=sessionRedisConfig();if(!config)throw new Error("Shared session revocation requires configured Upstash Redis REST credentials.");
  const response=await fetch(config.url,{method:"POST",headers:{"Authorization":"Bearer "+config.token,"Content-Type":"application/json"},body:JSON.stringify(command),cache:"no-store"});
