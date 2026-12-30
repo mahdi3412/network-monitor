@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server.js";
 import { all,initDb,run } from "../../../../lib/db";
 import { createAdminSessionToken,verifyAdminPassword,type AdminRole } from "../../../../lib/admin-users";
+import { recordAdminAudit } from "../../../../lib/admin-audit";
+
+function sourceIp(request:Request){return process.env.TRUST_PROXY_HEADERS==="true"?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim().slice(0,80)||null:null;}
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -17,13 +20,17 @@ export async function POST(request:Request){
     if(!username||username.length>128||password.length>1024)return NextResponse.json({error:"نام کاربری یا رمز عبور نامعتبر است."},{status:400});
     const rows=await all<any>("SELECT id,username,display_name,password_hash,role,is_active,must_change_password FROM admin_users WHERE username=? COLLATE NOCASE LIMIT 1",[username]);
     const user=rows[0];
-    if(!user||!user.is_active||!verifyAdminPassword(password,String(user.password_hash||"")))return NextResponse.json({error:"نام کاربری یا رمز عبور صحیح نیست."},{status:401});
+    if(!user||!user.is_active||!verifyAdminPassword(password,String(user.password_hash||""))){
+      await recordAdminAudit({actor:"anonymous",action:"admin_login_failed",resourceType:"admin_session",resourceId:username||null,details:{reason:!user?"unknown_user":!user.is_active?"inactive_user":"invalid_password"},sourceIp:sourceIp(request)});
+      return NextResponse.json({error:"نام کاربری یا رمز عبور صحیح نیست."},{status:401});
+    }
     const role=user.role as AdminRole;
     const token=createAdminSessionToken({username:user.username,role,secret,mustChangePassword:Boolean(user.must_change_password)});
     const secure=process.env.NODE_ENV==="production"||process.env.REQUIRE_HTTPS==="true";
     const response=NextResponse.json({ok:true,user:{username:user.username,displayName:user.display_name,role,mustChangePassword:Boolean(user.must_change_password)}},{headers:{"Cache-Control":"no-store"}});
     response.cookies.set("nm_session",token,{httpOnly:true,secure,sameSite:"lax",path:"/",maxAge:60*60});
     await run("UPDATE admin_users SET last_login_at=?,updated_at=updated_at WHERE id=?",[new Date().toISOString(),user.id]);
+    await recordAdminAudit({actor:user.username,action:"admin_login_success",resourceType:"admin_session",resourceId:String(user.id),details:{role},sourceIp:sourceIp(request)});
     return response;
   }catch(error){
     console.error("admin login failed",error);
