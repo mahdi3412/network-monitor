@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import path from "node:path";
+
 function isTrue(value: string | undefined): boolean {
   return ["1", "true", "yes", "on"].includes(
     String(value || "").toLowerCase()
@@ -41,7 +44,8 @@ export async function register(): Promise<void> {
       ? {
           authorization: `Basic ${Buffer.from(
             `${adminUser}:${adminPassword}`
-          ).toString("base64")}`
+          ).toString("base64")}`,
+          ...(process.env.TRUST_PROXY_HEADERS === "true" && process.env.REQUIRE_HTTPS === "true" ? { "x-forwarded-proto": "https" } : {})
         }
       : {};
 
@@ -114,6 +118,38 @@ export async function register(): Promise<void> {
 
   console.log("[network-monitor] Scan scheduler started; persisted settings are checked every 30 seconds.");
   setTimeout(triggerScan, 60_000);
+
+  // Retention cleanup is daily and uses conservative, configurable age limits.
+  const triggerRetention = async (): Promise<void> => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/maintenance/retention`, {
+        method: "POST", headers: adminHeaders, cache: "no-store"
+      });
+      if (!response.ok) console.error(`[network-monitor] Retention cleanup failed: HTTP ${response.status}`);
+      else console.log("[network-monitor] Retention cleanup completed.");
+    } catch (error) {
+      console.error("[network-monitor] Retention cleanup scheduler failed:", error);
+    } finally {
+      const hours = Math.max(6, Math.min(168, Number(process.env.RETENTION_INTERVAL_HOURS || 24)));
+      setTimeout(triggerRetention, hours * 60 * 60 * 1000);
+    }
+  };
+  setTimeout(triggerRetention, 90_000);
+
+  // Optional daily SQLite backup. Keep it disabled until the operator configures a durable backup volume.
+  if (isTrue(process.env.BACKUP_ENABLED)) {
+    const triggerBackup = (): void => {
+      const script = path.join(process.cwd(), "dashboard", "scripts", "backup.mjs");
+      execFile(process.execPath, [script], { cwd: process.cwd(), env: process.env }, (error, stdout, stderr) => {
+        if (error) console.error("[network-monitor] Scheduled backup failed:", stderr || error.message);
+        else console.log("[network-monitor] Scheduled backup completed:", String(stdout).trim());
+      });
+      const hours = Math.max(1, Math.min(168, Number(process.env.BACKUP_INTERVAL_HOURS || 24)));
+      setTimeout(triggerBackup, hours * 60 * 60 * 1000);
+    };
+    setTimeout(triggerBackup, 120_000);
+  }
+
 
   // همگام‌سازی دوره‌ای کاربران و در صورت درخواست، کامپیوترهای Active Directory.
   if (isTrue(process.env.AD_ENABLED)) {
