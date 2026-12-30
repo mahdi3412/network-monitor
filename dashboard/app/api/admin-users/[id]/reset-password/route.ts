@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server.js";
-import { all,initDb,run } from "../../../../../../lib/db";
-import { hashAdminPassword } from "../../../../../../lib/admin-users";
-import { recordAdminAudit } from "../../../../../../lib/admin-audit";
+import { all,initDb,run } from "../../../../../lib/db";
+import { hashAdminPassword } from "../../../../../lib/admin-users";
+import { recordAdminAudit } from "../../../../../lib/admin-audit";
 
 export const runtime="nodejs";
 export async function POST(request:Request,{params}:{params:Promise<{id:string}>}){
