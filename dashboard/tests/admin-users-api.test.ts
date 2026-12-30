@@ -43,10 +43,13 @@ test("database user can be created, sign in, receive a role session and change p
 
     const changed=await changePassword(new Request("http://localhost/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json","x-network-monitor-user":username},body:JSON.stringify({currentPassword:initialPassword,newPassword:nextPassword})}));
     assert.equal(changed.status,200);
+    const staleBeforeChange=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+cookie}}));
+    assert.equal(staleBeforeChange.status,401,"password change must revoke previous sessions");
     const refreshedCookie=String(changed.headers.get("set-cookie")||"").match(/nm_session=([^;]+)/)?.[1];
     assert.ok(refreshedCookie);
     const session=await middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{cookie:"nm_session="+refreshedCookie}}));
     assert.equal(session.headers.get("x-middleware-next"),"1");
+    assert.equal(sessionVersion,1,"self-service password change must advance session version");
     const roleChanged=await updateUser(new Request("http://localhost/api/admin-users/"+userId,{method:"PATCH",headers:{"Content-Type":"application/json","x-network-monitor-user":"bootstrap-admin"},body:JSON.stringify({role:"viewer"})}),{params:Promise.resolve({id:String(userId)})});
     assert.equal(roleChanged.status,200);
     const revoked=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+refreshedCookie}}));
