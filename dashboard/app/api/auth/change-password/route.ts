@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server.js";
 import { all,initDb,run } from "../../../../lib/db";
-import { createAdminSessionToken,hashAdminPassword,verifyAdminPassword,type AdminRole } from "../../../../lib/admin-users";
+import { createAdminSessionToken,hashAdminPassword,verifyAdminPassword,getAdminSessionVersion,revokeAdminSessions,type AdminRole } from "../../../../lib/admin-users";
 import { recordAdminAudit } from "../../../../lib/admin-audit";
 
 export const runtime="nodejs";
@@ -15,11 +15,13 @@ export async function POST(request:Request){
     const rows=await all<any>("SELECT id,password_hash,role FROM admin_users WHERE username=? COLLATE NOCASE AND is_active=1",[username]);
     const user=rows[0];if(!user||!verifyAdminPassword(current,String(user.password_hash||"")))return NextResponse.json({error:"رمز فعلی صحیح نیست."},{status:401});
     if(current===next)return NextResponse.json({error:"رمز جدید باید با رمز فعلی متفاوت باشد."},{status:400});
+    let sessionVersion:number;
+    try{await revokeAdminSessions(username);sessionVersion=await getAdminSessionVersion(username);}catch(error){console.error("admin session revocation unavailable",error);return NextResponse.json({error:"سرویس ابطال نشست در دسترس نیست؛ رمز تغییر نکرد."},{status:503,headers:{"Cache-Control":"no-store"}});}
     await run("UPDATE admin_users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?",[hashAdminPassword(next),new Date().toISOString(),user.id]);
     await recordAdminAudit({actor:username,action:"admin_user_password_change",resourceType:"admin_user",resourceId:String(user.id),details:{selfService:true}});
     const secret=process.env.ADMIN_SESSION_SECRET||"";
     if(secret.length<32)return NextResponse.json({error:"ADMIN_SESSION_SECRET پیکربندی نشده است."},{status:503});
-    const token=createAdminSessionToken({username,role:user.role as AdminRole,secret,mustChangePassword:false});
+    const token=createAdminSessionToken({username,role:user.role as AdminRole,secret,sessionVersion,mustChangePassword:false});
     const response=NextResponse.json({ok:true},{headers:{"Cache-Control":"no-store"}});
     response.cookies.set("nm_session",token,{httpOnly:true,secure:process.env.NODE_ENV==="production"||process.env.REQUIRE_HTTPS==="true",sameSite:"lax",path:"/",maxAge:60*60});
     return response;
