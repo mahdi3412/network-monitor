@@ -9,6 +9,7 @@ type NetworkEvent = {
   title: string;
   description: string | null;
   agent_id: string | null;
+  asset_id?: string | null;
   ip: string | null;
   created_at: string;
   acknowledged_at: string | null;
@@ -113,7 +114,7 @@ export default function EventsPage() {
                 </div>
                 {event.description && <p>{event.description}</p>}
                 <div className="event-meta">
-                  {event.ip && <span dir="ltr">{event.ip}</span>}{event.agent_id && <span dir="ltr">Agent: {event.agent_id}</span>}
+                  {event.ip && <span dir="ltr">{event.ip}</span>}{event.agent_id && <span dir="ltr">Agent: {event.agent_id}</span>}{event.asset_id && <a className="link-button" href={"/assets/"+encodeURIComponent(event.asset_id)}>مشاهده دارایی</a>}
                   <span>{dateLabel(event.created_at)}</span>
                   {event.acknowledged_at && <span>تأییدشده · {dateLabel(event.acknowledged_at)}</span>}
                   <span>وضعیت: {event.status === "New" ? "جدید" : event.status === "Acknowledged" ? "تأییدشده" : event.status === "Resolved" ? "رفع‌شده" : "نادیده‌گرفته‌شده"}</span>
