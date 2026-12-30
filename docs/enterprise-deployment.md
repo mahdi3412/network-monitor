@@ -124,3 +124,6 @@ TRUST_PROXY_HEADERS=true
 کاربر از صفحه «حساب کاربری و امنیت» می‌تواند با رمز فعلی، TOTP را راه‌اندازی کند، URI یا کلید را در برنامه Authenticator ثبت کند و کد شش‌رقمی را برای فعال‌سازی وارد کند. پس از فعال‌سازی، ده کد بازیابی یک‌بارمصرف فقط یک مرتبه نمایش داده می‌شوند. کد بازیابی مصرف‌شده دوباره پذیرفته نمی‌شود. ورود بعدی ابتدا نام کاربری/رمز و سپس TOTP یا کد بازیابی را می‌خواهد. چالش MFA امضاشده، پنج دقیقه اعتبار و در Redis مشترک فقط یک بار قابل مصرف است.
 
 فعال‌سازی یا غیرفعال‌سازی MFA تمام نشست‌های قبلی حساب را باطل می‌کند؛ کاربر باید دوباره وارد شود. این قابلیت برای حساب‌های دیتابیسی است و حساب‌های Basic Auth محیطی را تغییر نمی‌دهد. برای ورود دیتابیسی، MFA و ابطال نشست به تنظیمات Redis مشترک نیز نیاز دارند.
+
+### Distributed scheduled-job locking
+When UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are configured, scheduled alert evaluation and network probes use atomic Redis locks with random ownership tokens, compare-and-delete release, and a bounded 15-minute TTL. Replicas that do not acquire a lock skip that execution. Partial configuration or Redis failure fails closed; no unlocked distributed fallback is attempted. Without Redis, single-process behavior is retained and does not coordinate multiple replicas.
