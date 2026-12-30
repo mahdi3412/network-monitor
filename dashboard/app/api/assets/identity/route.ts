@@ -42,8 +42,8 @@ export async function POST(request:Request){
         }
         const movedAgentIds=agents.map(x=>String(x.agent_id));
         if(movedAgentIds.length)await tx.run("UPDATE asset_agent_links SET asset_id=? WHERE asset_id=?",[targetAssetId,sourceAssetId]);
-        const evidence={sourceSnapshot:source,movedIdentifierIds,movedObservationIds,movedAgentIds,retainedIdentifierIds:identifiers.filter(x=>!movedIdentifierIds.includes(Number(x.id))).map(x=>Number(x.id)),retainedObservationIds:observations.filter(x=>!movedObservationIds.includes(Number(x.id))).map(x=>Number(x.id)),userEvidence:body?.evidence&&typeof body.evidence==="object"?body.evidence:{}};
-        const historyId=await tx.runWithId("INSERT INTO asset_merge_history(source_asset_id,target_asset_id,action,actor,reason,evidence_json,created_at) VALUES(?,?,?,?,?,?,?)",[sourceAssetId,targetAssetId,"merge",actor,reason,JSON.stringify(evidence).slice(0,24000),now]);
+        const evidence={sourceSnapshot:source,movedIdentifierIds,movedObservationIds,movedAgentIds,retainedIdentifierIds:identifiers.filter(x=>!movedIdentifierIds.includes(Number(x.id))).map(x=>Number(x.id)),retainedObservationIds:observations.filter(x=>!movedObservationIds.includes(Number(x.id))).map(x=>Number(x.id))};
+        const historyId=await tx.runWithId("INSERT INTO asset_merge_history(source_asset_id,target_asset_id,action,actor,reason,evidence_json,created_at) VALUES(?,?,?,?,?,?,?)",[sourceAssetId,targetAssetId,"merge",actor,reason,JSON.stringify(evidence),now]);
         await tx.run("UPDATE assets SET lifecycle_status='merged',merged_into_asset_id=?,updated_at=? WHERE asset_id=?",[targetAssetId,now,sourceAssetId]);
         await tx.run("UPDATE assets SET confidence=MAX(confidence,?),first_seen_at=MIN(first_seen_at,?),last_seen_at=MAX(last_seen_at,?),updated_at=? WHERE asset_id=?",[source.confidence,source.first_seen_at,source.last_seen_at,now,targetAssetId]);
         await tx.run("INSERT INTO admin_audit_log(actor,action,resource_type,resource_id,details_json,source_ip,created_at) VALUES(?,?,?,?,?,?,?)",[actor,"asset_merge","asset",targetAssetId,JSON.stringify({sourceAssetId,targetAssetId,historyId,reason}),sourceIp,now]);
@@ -62,7 +62,8 @@ export async function POST(request:Request){
         const sourceAssetId=String(history.source_asset_id),targetAssetId=String(history.target_asset_id);
         const sourceRows=await tx.all<any>("SELECT * FROM assets WHERE asset_id=?",[sourceAssetId]);
         const source=sourceRows[0];
-        if(!source||source.lifecycle_status!=="merged"||source.merged_into_asset_id!==targetAssetId)return {error:"وضعیت فعلی دارایی با این عملیات ادغام سازگار نیست.",status:409};
+        const targetRows=await tx.all<any>("SELECT lifecycle_status,merged_into_asset_id FROM assets WHERE asset_id=?",[targetAssetId]);
+        if(!source||source.lifecycle_status!=="merged"||source.merged_into_asset_id!==targetAssetId||!targetRows[0]||targetRows[0].lifecycle_status!=="active"||targetRows[0].merged_into_asset_id)return {error:"وضعیت فعلی دارایی مبدأ یا مقصد با بازگردانی این ادغام سازگار نیست.",status:409};
         let evidence:any={};
         try{evidence=JSON.parse(history.evidence_json||"{}");}catch{return {error:"شواهد عملیات ادغام قابل خواندن نیست؛ لغو امن انجام نشد.",status:409};}
         const identifierIds=Array.isArray(evidence.movedIdentifierIds)?evidence.movedIdentifierIds.filter(Number.isSafeInteger):[];
@@ -86,7 +87,7 @@ export async function POST(request:Request){
         if(observationIds.length)await tx.run("UPDATE asset_observations SET asset_id=? WHERE asset_id=? AND id IN ("+observationIds.map(()=>"?").join(",")+")",[sourceAssetId,targetAssetId,...observationIds]);
         if(agentIds.length)await tx.run("UPDATE asset_agent_links SET asset_id=? WHERE asset_id=? AND agent_id IN ("+agentIds.map(()=>"?").join(",")+")",[sourceAssetId,targetAssetId,...agentIds]);
         await tx.run("UPDATE assets SET lifecycle_status='active',merged_into_asset_id=NULL,updated_at=? WHERE asset_id=?",[now,sourceAssetId]);
-        const unmergeId=await tx.runWithId("INSERT INTO asset_merge_history(source_asset_id,target_asset_id,action,actor,reason,evidence_json,created_at) VALUES(?,?,?,?,?,?,?)",[sourceAssetId,targetAssetId,"unmerge",actor,reason,JSON.stringify({reversesHistoryId:historyId,restoredIdentifierIds:identifierIds,restoredObservationIds:observationIds,restoredAgentIds:agentIds}).slice(0,24000),now]);
+        const unmergeId=await tx.runWithId("INSERT INTO asset_merge_history(source_asset_id,target_asset_id,action,actor,reason,evidence_json,created_at) VALUES(?,?,?,?,?,?,?)",[sourceAssetId,targetAssetId,"unmerge",actor,reason,JSON.stringify({reversesHistoryId:historyId,restoredIdentifierIds:identifierIds,restoredObservationIds:observationIds,restoredAgentIds:agentIds}),now]);
         await tx.run("INSERT INTO admin_audit_log(actor,action,resource_type,resource_id,details_json,source_ip,created_at) VALUES(?,?,?,?,?,?,?)",[actor,"asset_unmerge","asset",sourceAssetId,JSON.stringify({targetAssetId,historyId,unmergeId,reason}),sourceIp,now]);
         return {ok:true,historyId:unmergeId,sourceAssetId,targetAssetId,restoredIdentifiers:identifierIds.length,restoredObservations:observationIds.length,restoredAgents:agentIds.length};
       });
