@@ -53,10 +53,10 @@ export function middleware(request: NextRequest) {
   const username = process.env.ADMIN_USERNAME || "";
   const password = process.env.ADMIN_PASSWORD || "";
   if (!username || !password || username.includes(":") || username === "change-this-admin" || password.length < 20 || password === "replace-with-a-long-random-password") {
-    return new NextResponse("Network Monitor admin credentials are missing or too weak. Set a unique username and a password with at least 20 characters.", {
+    return secureHeaders(new NextResponse("Network Monitor admin credentials are missing or too weak. Set a unique username and a password with at least 20 characters.", {
       status: 503,
       headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" }
-    });
+    }));
   }
 
   // Reject cross-origin browser writes to avoid Basic-Auth CSRF.
@@ -91,10 +91,10 @@ export function middleware(request: NextRequest) {
         "Cache-Control": "no-store",
         "Content-Type": "text/plain; charset=utf-8"
       }
-    });
+    }));
   }
 
-  return NextResponse.next();
+  return secureHeaders(NextResponse.next());
 }
 
 export const config = {
