@@ -28,7 +28,7 @@ export async function GET(request: Request) {
   }
   const filter=filters.length?"WHERE "+filters.join(" AND "):"";
   const events = await all<any>(
-    `SELECT id,event_type,severity,title,description,agent_id,ip,created_at,acknowledged_at,status,occurrence_count,resolved_at,suppressed_until,updated_at
+    `SELECT id,event_type,severity,title,description,agent_id,ip,(SELECT al.asset_id FROM asset_agent_links al WHERE al.agent_id=network_events.agent_id LIMIT 1) AS asset_id,created_at,acknowledged_at,status,occurrence_count,resolved_at,suppressed_until,updated_at
      FROM network_events ${filter} ORDER BY created_at DESC,id DESC LIMIT ?`,
     [...params,limit]
   );
