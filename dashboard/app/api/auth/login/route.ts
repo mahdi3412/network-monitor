@@ -22,7 +22,7 @@ export async function POST(request:Request){
     const token=createAdminSessionToken({username:user.username,role,secret});
     const secure=process.env.NODE_ENV==="production"||process.env.REQUIRE_HTTPS==="true";
     const response=NextResponse.json({ok:true,user:{username:user.username,displayName:user.display_name,role,mustChangePassword:Boolean(user.must_change_password)}},{headers:{"Cache-Control":"no-store"}});
-    response.cookies.set("nm_session",token,{httpOnly:true,secure,sameSite:"lax",path:"/",maxAge:8*60*60});
+    response.cookies.set("nm_session",token,{httpOnly:true,secure,sameSite:"lax",path:"/",maxAge:60*60});
     await run("UPDATE admin_users SET last_login_at=?,updated_at=updated_at WHERE id=?",[new Date().toISOString(),user.id]);
     return response;
   }catch(error){
