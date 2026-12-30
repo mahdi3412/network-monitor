@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const CSV_HEADERS = [
-  "نام کامپیوتر", "IP", "MAC", "نام کاربری", "نام", "نام خانوادگی",
+  "نام کامپیوتر", "IP", "MAC", "شناسه دارایی", "نام کاربری", "نام", "نام خانوادگی",
   "شماره پرسنلی", "ویندوز", "وضعیت", "آخرین زمان دیده‌شدن", "تکراری",
   "سازنده", "مدل", "سریال", "آخرین بوت", "دیسک کل (GB)", "دیسک آزاد (GB)", "دامنه"
 ];
@@ -29,10 +29,14 @@ export async function GET(req: Request) {
     const query = buildInventoryQuery(new URL(req.url).searchParams, now);
 
     const rows = await all<any>(query.listSql, query.listArgs as any[]);
+    const agentIds=rows.map((row)=>String(row.agent_id||"")).filter(Boolean);
+    const links=agentIds.length?await all<any>("SELECT asset_id,agent_id FROM asset_agent_links WHERE agent_id IN ("+agentIds.map(()=>"?").join(",")+")",agentIds):[];
+    const assetByAgent=new Map<string,string>(links.map((row)=>[String(row.agent_id),String(row.asset_id)]));
     const items = rows.map((row) => {
       const status = clientStatusFromLastSeen(row.last_seen, now);
       return {
         ...row,
+        asset_id:assetByAgent.get(String(row.agent_id))||null,
         status,
         dup_ip: !!row.dup_ip,
         dup_mac: !!row.dup_mac,
@@ -45,7 +49,7 @@ export async function GET(req: Request) {
       for (const r of items) {
         const dups = [r.dup_ip && "IP", r.dup_mac && "MAC", r.dup_host && "Hostname"].filter(Boolean).join(" ");
         lines.push(
-          [r.hostname, r.ip, r.mac, r.username, r.first_name, r.last_name, r.personnel_id,
+          [r.hostname, r.ip, r.mac, r.asset_id||"", r.username, r.first_name, r.last_name, r.personnel_id,
             r.os_version, STATUS_FA[r.status], r.last_seen, dups,
             r.manufacturer, r.model, r.serial_number, r.last_boot, r.disk_total_gb, r.disk_free_gb, r.domain
           ].map(csvCell).join(",")
