@@ -1,11 +1,27 @@
 import { NextRequest, NextResponse } from "next/server.js";
 
 const rateBuckets = new Map<string,{startedAt:number;count:number}>();
-function rateLimit(request:NextRequest,limit:number,windowMs:number,bucket:string){
+async function rateLimit(request:NextRequest,limit:number,windowMs:number,bucket:string):Promise<number|null|"unavailable">{
  const trustedProxy=process.env.TRUST_PROXY_HEADERS==="true";
  const forwarded=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
  const ip=forwarded||(trustedProxy?(request.headers.get("x-real-ip")||"unknown"):"shared-direct-origin");
  const key=ip+"|"+bucket;
+ const configuredRedisUrl=process.env.UPSTASH_REDIS_REST_URL||"";
+ const redisUrl=configuredRedisUrl.endsWith("/")?configuredRedisUrl.slice(0,-1):configuredRedisUrl;
+ const redisToken=process.env.UPSTASH_REDIS_REST_TOKEN||"";
+ if(redisUrl||redisToken){
+  if(!redisUrl.startsWith("https://")||!redisToken)return "unavailable";
+  try{
+   const script="local count=redis.call('INCR',KEYS[1]); if count==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]); end; local ttl=redis.call('TTL',KEYS[1]); if count>tonumber(ARGV[2]) then return {0,ttl}; end; return {1,ttl};";
+   const response=await fetch(redisUrl,{method:"POST",headers:{"Authorization":"Bearer "+redisToken,"Content-Type":"application/json"},body:JSON.stringify(["EVAL",script,"1","network-monitor:rate:"+bucket+":"+key,String(Math.max(1,Math.ceil(windowMs/1000))),String(limit)])});
+   if(!response.ok)return "unavailable";
+   const payload=await response.json() as {result?:unknown};
+   if(!Array.isArray(payload.result)||payload.result.length<2)return "unavailable";
+   const allowed=Number(payload.result[0])===1;
+   const ttl=Number(payload.result[1]);
+   return allowed?null:Math.max(1,Number.isFinite(ttl)&&ttl>0?Math.ceil(ttl):Math.ceil(windowMs/1000));
+  }catch{return "unavailable";}
+ }
  const now=Date.now();
  let state=rateBuckets.get(key);
  if(!state||now-state.startedAt>=windowMs){state={startedAt:now,count:0};rateBuckets.set(key,state);}
@@ -93,7 +109,8 @@ export async function middleware(request: NextRequest) {
     const baseLimit=Number.isFinite(configuredLimit)?Math.max(30,Math.min(600,Math.floor(configuredLimit))):120;
     const limit = isLogin ? 10 : isScan ? 6 : baseLimit;
     const windowMs = isLogin ? 15*60*1000 : 60*1000;
-    const retry = rateLimit(request,limit,windowMs,isLogin?"login":isScan?"scan":"api");
+    const retry = await rateLimit(request,limit,windowMs,isLogin?"login":isScan?"scan":"api");
+    if (retry === "unavailable") return secureHeaders(new NextResponse("Shared rate-limit service is unavailable.", { status: 503, headers: { "Retry-After": "30", "Cache-Control": "no-store" } }));
     if (retry !== null) return secureHeaders(new NextResponse("Rate limit exceeded.", { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } }));
   }
   // Agent endpoints authenticate with per-agent keys instead of dashboard Basic Auth.
@@ -136,7 +153,8 @@ export async function middleware(request: NextRequest) {
   }
   if(!matched){
     if(!identities.some((item)=>item.role==="admin"))return secureHeaders(new NextResponse("A strong ADMIN_USERNAME and ADMIN_PASSWORD are required, or sign in with a database user.",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}}));
-    const authRetry=rateLimit(request,10,15*60*1000,"auth-fail");
+    const authRetry=await rateLimit(request,10,15*60*1000,"auth-fail");
+    if(authRetry==="unavailable")return secureHeaders(new NextResponse("Shared rate-limit service is unavailable.",{status:503,headers:{"Retry-After":"30","Cache-Control":"no-store"}}));
     if(authRetry!==null)return secureHeaders(new NextResponse("Too many failed authentication attempts.",{status:429,headers:{"Retry-After":String(authRetry),"Cache-Control":"no-store"}}));
     return secureHeaders(new NextResponse("Authentication required.",{status:401,headers:{"WWW-Authenticate":'Basic realm="Network Monitor", charset="UTF-8"',"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}}));
   }
