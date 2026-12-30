@@ -13,6 +13,7 @@ import { NextRequest } from "next/server.js";
 test("database user can be created, sign in, receive a role session and change password",async()=>{
   await initDb();
   process.env.ADMIN_SESSION_SECRET="ci-admin-session-secret-with-at-least-32-characters";
+  process.env.ADMIN_USERNAME="bootstrap-ci-admin";process.env.ADMIN_PASSWORD="bootstrap-ci-password-that-is-long-enough";
   process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
   const originalFetch=globalThis.fetch;let sessionVersion=0;
   globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
@@ -80,6 +81,6 @@ test("database user can be created, sign in, receive a role session and change p
       await run("DELETE FROM admin_audit_log WHERE (resource_type='admin_user' AND resource_id=?) OR (resource_type='admin_session' AND resource_id IN (?,?)) OR (action='admin_logout' AND actor=?)",[String(userId),String(userId),username,username]);
       await run("DELETE FROM admin_users WHERE id=?",[userId]);
     }
-    delete process.env.ADMIN_SESSION_SECRET;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;globalThis.fetch=originalFetch;
+    delete process.env.ADMIN_SESSION_SECRET;delete process.env.ADMIN_USERNAME;delete process.env.ADMIN_PASSWORD;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;globalThis.fetch=originalFetch;
   }
 });
