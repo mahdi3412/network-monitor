@@ -52,11 +52,11 @@ export async function POST(request: Request) {
     const result = await transitionNetworkEvent({
       id:Number(body?.id),
       action:action as NetworkEventAction,
-      actor:process.env.ADMIN_USERNAME||"admin",
+      actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",
       minutes:body?.minutes
     });
     if(!result.ok)return json({ok:false,error:result.error},result.status);
-    await recordAdminAudit({actor:process.env.ADMIN_USERNAME||"admin",action:"network_event_"+action,resourceType:"network_event",resourceId:String(body?.id||""),details:{newStatus:result.newStatus},sourceIp:request.headers.get("x-real-ip")});
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"network_event_"+action,resourceType:"network_event",resourceId:String(body?.id||""),details:{newStatus:result.newStatus},sourceIp:request.headers.get("x-real-ip")});
 
     return json({ok:true,changed:true,status:result.newStatus});
   } catch {
