@@ -138,7 +138,7 @@ export function matchesRule(value:number,operator:string,threshold:number) {
 
 const metricEvaluationQueues = new Map<string,Promise<void>>();
 
-async function withDistributedAlertLock<T>(key:string,ttlMs:number,work:()=>Promise<T>):Promise<{acquired:boolean;value?:T}>{
+export async function withDistributedAlertLock<T>(key:string,ttlMs:number,work:()=>Promise<T>):Promise<{acquired:boolean;value?:T}>{
  const rawUrl=process.env.UPSTASH_REDIS_REST_URL||"",url=rawUrl.endsWith("/")?rawUrl.slice(0,-1):rawUrl,token=process.env.UPSTASH_REDIS_REST_TOKEN||"";
  if(!url&&!token)return {acquired:true,value:await work()};
  if(!url.startsWith("https://")||!token)throw new Error("Shared alert lock requires complete Upstash Redis REST configuration.");
@@ -227,7 +227,7 @@ export async function evaluateScheduledRules(now = new Date()) {
   if (offlineEvaluationRunning) return;
   offlineEvaluationRunning = true;
   try {
-    await withDistributedAlertLock("network-monitor:alert-scheduled-rules",300000,async()=>{
+    await withDistributedAlertLock("network-monitor:alert-scheduled-rules",900000,async()=>{
     await initDb();
     const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours','agent_version_outdated')");
     if (!rules.length) return;
