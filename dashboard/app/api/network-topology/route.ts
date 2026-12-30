@@ -4,6 +4,7 @@ import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server
 import { getEffectiveScanConfig } from "../../../lib/scan-settings";
 import { getLldpNeighbors } from "../../../lib/local-discovery";
 import { classifyDevice, stableMacIdentity } from "../../../lib/discovery-utils";
+import { buildCanonicalAssetIndex, resolveCanonicalAssetId } from "../../../lib/asset-identity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,16 +80,8 @@ export async function GET() {
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
   const recentMs = Math.max(30 * 60 * 1000, config.intervalSeconds * 4000);
   const gatewaySet = new Set(gateways);
-  const assetByMacCandidates=new Map<string,Set<string>>();
-  for(const row of assetIdentifiers){
-    const mac=String(row.normalized_value||"").toLowerCase().replace(/[^0-9a-f]/g,"");
-    if(mac.length!==12)continue;
-    const set=assetByMacCandidates.get(mac)||new Set<string>();set.add(String(row.asset_id));assetByMacCandidates.set(mac,set);
-  }
-  const assetByMac=new Map<string,string>();
-  for(const [mac,ids] of assetByMacCandidates)if(ids.size===1)assetByMac.set(mac,Array.from(ids)[0]);
-  const assetByAgent=new Map<string,string>();
-  for(const row of assetAgentLinks)assetByAgent.set(String(row.agent_id),String(row.asset_id));
+  const canonicalAssetIndex=buildCanonicalAssetIndex(assetIdentifiers,assetAgentLinks);
+  const assetByMac=canonicalAssetIndex.byMac;
   const hostByIp = new Map<string, HostRow>();
   for (const host of hosts) if (!hostByIp.has(host.ip)) hostByIp.set(host.ip, host);
 
@@ -175,7 +168,7 @@ export async function GET() {
       vendor: primary.device_vendor || undefined,
       confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), Number(agentClassification?.confidence || 0)),
       status, services, serviceDetails, agentManaged,
-      assetId: (agentClient?.agent_id ? assetByAgent.get(String(agentClient.agent_id)) : undefined) || (stableMac ? assetByMac.get(stableMac.replace(/[^0-9a-f]/gi,"").toLowerCase()) : undefined),
+      assetId: resolveCanonicalAssetId(canonicalAssetIndex,{agentId:agentClient?.agent_id,mac:stableMac}),
       lastSeen, evidence, diagnostics
     });
     for (const item of group) if (item.agent_id !== "__server__") representedAgentIds.add(item.agent_id);
@@ -354,7 +347,7 @@ export async function GET() {
       id, kind: classification.deviceType,
       label: String(client.hostname || ip), ip, mac: mac || undefined,
       confidence: classification.confidence, status: faStatus(client.last_seen, 1, onlineMs, recentMs),
-      agentManaged: true, assetId: assetByAgent.get(String(client.agent_id)), lastSeen: client.last_seen,
+      agentManaged: true, assetId: resolveCanonicalAssetId(canonicalAssetIndex,{agentId:client.agent_id,mac:client.mac}), lastSeen: client.last_seen,
       evidence: ["authenticated-agent-heartbeat", client.os || "", client.os_version || "", ...classification.evidence].filter(Boolean),
       diagnostics: { agentHeartbeat: "success", networkDiscovery: "not-yet-correlated" }
     });
