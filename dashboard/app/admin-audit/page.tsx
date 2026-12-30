@@ -1,0 +1,8 @@
+"use client";
+import {useEffect,useState} from "react";
+type Entry={id:number;actor:string;action:string;resource_type:string;resource_id:string|null;details_json:string;source_ip:string|null;created_at:string};
+export default function AdminAuditPage(){
+ const [items,setItems]=useState<Entry[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+ useEffect(()=>{fetch("/api/admin-audit?limit=200",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error();setItems(Array.isArray(d.items)?d.items:[]);}).catch(()=>setError("خواندن تاریخچه عملیات مدیریتی ناموفق بود.")).finally(()=>setLoading(false));},[]);
+ return <main className="page-shell"><div className="page-heading"><div><div className="eyebrow">SECURITY / AUDIT TRAIL</div><h1>تاریخچه عملیات مدیریتی</h1><p className="muted">ثبت تغییرات تنظیمات، قوانین هشدار، اسکن و تغییر وضعیت رخدادها.</p></div></div>{error&&<p className="range-message">{error}</p>}{loading?<div className="empty-state">در حال بارگذاری…</div>:items.length?<section className="report-card"><div className="table-wrap"><table className="table"><thead><tr><th>زمان</th><th>کاربر</th><th>عملیات</th><th>منبع</th><th>شناسه</th><th>IP</th><th>جزئیات</th></tr></thead><tbody>{items.map(x=><tr key={x.id}><td>{new Date(x.created_at).toLocaleString("fa-IR")}</td><td>{x.actor}</td><td>{x.action}</td><td>{x.resource_type}</td><td>{x.resource_id||"—"}</td><td>{x.source_ip||"—"}</td><td><code>{x.details_json}</code></td></tr>)}</tbody></table></div></section>:<div className="empty-state">هنوز عملیات مدیریتی ثبت نشده است.</div>}</main>;
+}
