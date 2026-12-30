@@ -70,7 +70,7 @@ test("database user can be created, sign in, receive a role session and change p
     const failedAudit=await all<any>("SELECT action,details_json FROM admin_audit_log WHERE action='admin_login_failed' AND resource_id=? ORDER BY id DESC LIMIT 1",[username]);
     assert.equal(failedAudit[0]?.action,"admin_login_failed");
     assert.match(String(failedAudit[0]?.details_json||""),/invalid_password/);
-    const newLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:nextPassword})}));
+    const newLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:"reset-password-ci-2026-is-long-enough"})}));
     assert.equal(newLogin.status,200);
     const newLoginCookie=String(newLogin.headers.get("set-cookie")||"").match(/nm_session=([^;]+)/)?.[1];
     assert.ok(newLoginCookie);
