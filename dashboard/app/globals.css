@@ -488,3 +488,26 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .event-evidence dt{color:var(--muted)}
 .event-evidence dd{margin:0;overflow-wrap:anywhere}
 .events-toolbar>input{min-width:min(360px,100%);flex:1}
+
+
+/* Executive reporting */
+.report-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.report-actions select{min-height:38px;border:1px solid var(--border);border-radius:10px;padding:0 12px;background:var(--surface);color:var(--text)}
+.report-actions a.refresh{text-decoration:none;display:inline-flex;align-items:center}
+.report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.report-big{display:block;font-size:clamp(28px,4vw,42px);font-weight:750;margin:14px 0}
+.report-bars{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.report-bar-row{min-width:0}
+.report-bar-label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;font-size:13px}
+.report-bar-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.report-bar-track{height:8px;border-radius:20px;background:var(--surface-muted,rgba(127,127,127,.15));overflow:hidden}
+.report-bar-track>span{display:block;height:100%;border-radius:inherit;background:var(--accent,#4387d8);min-width:2px}
+@media(max-width:900px){.report-grid{grid-template-columns:1fr}.report-actions{width:100%}}
+@media print{
+ .app-sidebar,.app-topbar,.report-actions,.page-heading button,.page-heading a{display:none!important}
+ .app-frame,.app-main,.app-content,.page-shell{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;background:#fff!important;color:#111!important}
+ .report-card,.reports-summary .card{break-inside:avoid;box-shadow:none!important;border:1px solid #bbb!important;background:#fff!important;color:#111!important}
+ .reports-summary{grid-template-columns:repeat(3,1fr)!important}
+ .report-grid{grid-template-columns:repeat(2,1fr)!important}
+ .muted,.settings-help{color:#444!important}
+}
