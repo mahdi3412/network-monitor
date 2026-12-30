@@ -89,7 +89,8 @@ async function verifyAdminSession(token:string){
   if(!valid)return null;
   const data=JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
   if(typeof data.sub!=="string"||!["admin","operator","viewer"].includes(data.role)||!Number.isFinite(data.exp)||data.exp<=Math.floor(Date.now()/1000)||!Number.isSafeInteger(data.ver)||data.ver<0)return null;
-  const redisUrl=(process.env.UPSTASH_REDIS_REST_URL||"").replace(/\\/$/,"");
+  const configuredRedisUrl=process.env.UPSTASH_REDIS_REST_URL||"";
+  const redisUrl=configuredRedisUrl.endsWith("/")?configuredRedisUrl.slice(0,-1):configuredRedisUrl;
   const redisToken=process.env.UPSTASH_REDIS_REST_TOKEN||"";
   if(!redisUrl.startsWith("https://")||!redisToken)return {unavailable:true};
   const response=await fetch(redisUrl,{method:"POST",headers:{"Authorization":"Bearer "+redisToken,"Content-Type":"application/json"},body:JSON.stringify(["GET","network-monitor:session-version:"+data.sub.toLowerCase()]),cache:"no-store"});
