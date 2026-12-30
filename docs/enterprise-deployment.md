@@ -128,3 +128,5 @@ TRUST_PROXY_HEADERS=true
 ## قفل توزیع‌شده ارزیابی هشدارها
 
 وقتی `UPSTASH_REDIS_REST_URL` و `UPSTASH_REDIS_REST_TOKEN` تنظیم باشند، ارزیابی Telemetry هر Agent و ارزیابی زمان‌بندی‌شده از lease اتمیک Redis با `SET NX PX` استفاده می‌کنند. آزادسازی قفل با Lua و مقایسه token انجام می‌شود تا یک worker نتواند قفل worker دیگر را حذف کند. در صورت اشغال قفل، replica دوم از اجرای تکراری صرف‌نظر می‌کند. در نصب تک‌نمونه‌ای بدون Redis، قفل محلی process حفظ می‌شود؛ برای چند replica، Redis مشترک لازم است.
+
+Network target probes نیز با کلید مستقل `network-monitor:monitoring-target-probes` و lease مشترک ۱۵ دقیقه‌ای هماهنگ می‌شوند؛ replica دوم در صورت اشغال قفل همان نوبت Probe را اجرا نمی‌کند. این قفل از همان Redis مشترک مورد استفاده Alert evaluation استفاده می‌کند.
