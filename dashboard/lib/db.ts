@@ -356,8 +356,14 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL,
     last_login_at TEXT
   )`);
+  const adminUserColumns=await rawAll<any>("PRAGMA table_info(admin_users)");
+  if(!adminUserColumns.some((column)=>column.name==="mfa_enabled"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0");
+  if(!adminUserColumns.some((column)=>column.name==="mfa_secret_encrypted"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_secret_encrypted TEXT");
+  if(!adminUserColumns.some((column)=>column.name==="mfa_pending_secret_encrypted"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_pending_secret_encrypted TEXT");
+  if(!adminUserColumns.some((column)=>column.name==="mfa_recovery_codes_hash"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_recovery_codes_hash TEXT");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_users_active_role ON admin_users(is_active,role)");
   await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_004_database_admin_users",new Date().toISOString()]);
+  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_005_admin_totp_mfa",new Date().toISOString()]);
 
   // Canonical Asset Registry: an Agent is a collector identity, not the physical asset itself.
   await rawRun(`CREATE TABLE IF NOT EXISTS assets (
