@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const scope = JSON.stringify(scopeValue);
     const id = await runWithId("INSERT INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
       [key,value.name,value.metric,value.operator,value.threshold,value.duration,value.cooldown,value.severity,value.enabled,scope,now,now]);
-    await recordAdminAudit({actor:process.env.ADMIN_USERNAME||"admin",action:"alert_rule_created",resourceType:"alert_rule",resourceId:String(id),details:{name:value.name,metric:value.metric},sourceIp:request.headers.get("x-real-ip")});
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"alert_rule_created",resourceType:"alert_rule",resourceId:String(id),details:{name:value.name,metric:value.metric},sourceIp:request.headers.get("x-real-ip")});
     return NextResponse.json({ok:true,id},{status:201});
   } catch (error) {
     if (String(error).includes("UNIQUE")) return NextResponse.json({error:"شناسه قانون تکراری است."},{status:409});
@@ -64,7 +64,7 @@ export async function PATCH(request: Request) {
     if(changed) await resetAlertRuleStates(id,"rule_changed");
     await run("UPDATE alert_rules SET name=?,metric=?,operator=?,threshold=?,duration_seconds=?,cooldown_seconds=?,severity=?,enabled=?,scope_json=?,updated_at=? WHERE id=?",
       [value.name,value.metric,value.operator,value.threshold,value.duration,value.cooldown,value.severity,value.enabled,scope,new Date().toISOString(),id]);
-    await recordAdminAudit({actor:process.env.ADMIN_USERNAME||"admin",action:"alert_rule_updated",resourceType:"alert_rule",resourceId:String(id),details:{changed,enabled:value.enabled},sourceIp:request.headers.get("x-real-ip")});
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"alert_rule_updated",resourceType:"alert_rule",resourceId:String(id),details:{changed,enabled:value.enabled},sourceIp:request.headers.get("x-real-ip")});
     return NextResponse.json({ok:true,statesReset:changed});
   } catch { return NextResponse.json({error:"به‌روزرسانی قانون ناموفق بود."},{status:500}); }
 }
@@ -77,7 +77,7 @@ export async function DELETE(request: Request) {
     if(!existing.length)return NextResponse.json({error:"قانون پیدا نشد."},{status:404});
     if(Number(existing[0].enabled)===1)await resetAlertRuleStates(id,"rule_disabled");
     await run("UPDATE alert_rules SET enabled=0,updated_at=? WHERE id=?",[new Date().toISOString(),id]);
-    await recordAdminAudit({actor:process.env.ADMIN_USERNAME||"admin",action:"alert_rule_disabled",resourceType:"alert_rule",resourceId:String(id),sourceIp:request.headers.get("x-real-ip")});
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"alert_rule_disabled",resourceType:"alert_rule",resourceId:String(id),sourceIp:request.headers.get("x-real-ip")});
     return NextResponse.json({ok:true});
   } catch { return NextResponse.json({error:"غیرفعال‌سازی قانون ناموفق بود."},{status:500}); }
 }
