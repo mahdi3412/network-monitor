@@ -426,6 +426,12 @@ export function initDb(): Promise<void> {
         await rawRun("INSERT OR IGNORE INTO asset_observations(asset_id,source_type,source_ref,observed_at,evidence_json,confidence,resolution_status) VALUES(?,?,?,?,?,?,?)",
           [assetId,"agent",String(client.agent_id),lastSeen,JSON.stringify({hostname:client.hostname||null,mac:client.mac||null,serial:client.serial_number||null}),1,"resolved"]);
       }
+      // Ensure the discovery evidence columns exist before the legacy compatibility migration below.
+      const canonicalHostColumns=await rawAll<any>("PRAGMA table_info(network_hosts)");
+      const hostAdditions:Array<[string,string]>=[["device_vendor","TEXT"],["detection_confidence","REAL NOT NULL DEFAULT 0.1"],["evidence_json","TEXT NOT NULL DEFAULT '{}'"]];
+      for(const [name,type] of hostAdditions) {
+        if(!canonicalHostColumns.some((column)=>column.name===name))await rawRun(`ALTER TABLE network_hosts ADD COLUMN ${name} ${type}`);
+      }
       const discoveredHosts=await rawAll<any>("SELECT id,ip,mac,hostname,device_type,device_vendor,subnet,method,detection_confidence,evidence_json,first_seen,last_seen FROM network_hosts");
       for (const host of discoveredHosts) {
         const mac=String(host.mac||"").toLowerCase().replace(/[^0-9a-f]/g,"");
