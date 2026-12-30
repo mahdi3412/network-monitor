@@ -1,5 +1,26 @@
 import { NextRequest, NextResponse } from "next/server.js";
 
+const rateBuckets = new Map<string,{startedAt:number;count:number}>();
+function rateLimit(request:NextRequest,limit:number,windowMs:number,bucket:string){
+ const trustedProxy=process.env.TRUST_PROXY_HEADERS==="true";
+ const forwarded=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
+ const ip=forwarded||request.headers.get("x-real-ip")||"unknown";
+ const key=ip+"|"+bucket;
+ const now=Date.now();
+ let state=rateBuckets.get(key);
+ if(!state||now-state.startedAt>=windowMs){state={startedAt:now,count:0};rateBuckets.set(key,state);}
+ state.count++;
+ if(rateBuckets.size>5000){for(const [k,v] of rateBuckets)if(now-v.startedAt>windowMs*2)rateBuckets.delete(k);}
+ return state.count<=limit?null:Math.max(1,Math.ceil((windowMs-(now-state.startedAt))/1000));
+}
+function secureHeaders(response:NextResponse){
+ response.headers.set("X-Content-Type-Options","nosniff");
+ response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");
+ response.headers.set("X-Frame-Options","DENY");
+ response.headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");
+ return response;
+}
+
 function basicToken(username: string, password: string): string {
   const bytes = new TextEncoder().encode(`${username}:${password}`);
   let binary = "";
@@ -8,9 +29,25 @@ function basicToken(username: string, password: string): string {
 }
 
 export function middleware(request: NextRequest) {
+  const requireHttps = process.env.REQUIRE_HTTPS === "true" || (process.env.NODE_ENV === "production" && process.env.REQUIRE_HTTPS !== "false");
+  const trustedProxy = process.env.TRUST_PROXY_HEADERS === "true";
+  const forwardedProto = trustedProxy ? (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase() : "";
+  const secureRequest = request.nextUrl.protocol === "https:" || forwardedProto === "https";
+  if (requireHttps && !secureRequest) {
+    return secureHeaders(new NextResponse("HTTPS is required. Configure TLS at the reverse proxy and set TRUST_PROXY_HEADERS=true only behind a trusted proxy.", { status: 426, headers: { "Cache-Control": "no-store" } }));
+  }
+
+  if (request.nextUrl.pathname.startsWith("/api/") && !["/api/heartbeat","/api/endpoint-inventory","/api/health"].includes(request.nextUrl.pathname)) {
+    const isScan = request.nextUrl.pathname === "/api/network-scan";
+    const isAuth = request.nextUrl.pathname.startsWith("/api/admin-auth");
+    const limit = isAuth ? 10 : isScan ? 6 : Math.max(30, Math.min(600, Number(process.env.API_RATE_LIMIT_PER_MINUTE || 120)));
+    const windowMs = isAuth ? 15*60*1000 : 60*1000;
+    const retry = rateLimit(request,limit,windowMs,isAuth?"auth":isScan?"scan":"api");
+    if (retry !== null) return secureHeaders(new NextResponse("Rate limit exceeded.", { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } }));
+  }
   // Agent endpoints authenticate with per-agent keys instead of dashboard Basic Auth.
   if (request.nextUrl.pathname === "/api/heartbeat" || request.nextUrl.pathname === "/api/endpoint-inventory") {
-    return NextResponse.next();
+    return secureHeaders(NextResponse.next());
   }
 
   const username = process.env.ADMIN_USERNAME || "";
@@ -47,7 +84,7 @@ export function middleware(request: NextRequest) {
   const expected = basicToken(username, password);
   const supplied = request.headers.get("authorization") || "";
   if (supplied !== expected) {
-    return new NextResponse("Authentication required.", {
+    return secureHeaders(new NextResponse("Authentication required.", {
       status: 401,
       headers: {
         "WWW-Authenticate": 'Basic realm="Network Monitor", charset="UTF-8"',
