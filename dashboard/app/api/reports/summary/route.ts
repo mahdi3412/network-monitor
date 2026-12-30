@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { all, initDb } from "../../../../lib/db";
 import { statusCutoffs } from "../../../../lib/heartbeat-config";
 import { buildUnmanagedQuery } from "../../../../lib/unmanaged-query";
