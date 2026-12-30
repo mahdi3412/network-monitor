@@ -37,13 +37,13 @@ test("database account can enroll TOTP, complete MFA login and use a one-time re
  process.env.ADMIN_SESSION_SECRET="ci-mfa-session-secret-at-least-32-characters";
  process.env.ADMIN_MFA_ENCRYPTION_KEY="b".repeat(64);
  process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
- const originalFetch=globalThis.fetch;let sessionVersion=0;
+ const originalFetch=globalThis.fetch;let sessionVersion=0;const challengeKeys=new Set<string>();
  globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
   const command=JSON.parse(String(init?.body||"[]"));
   if(command[0]==="GET")return new Response(JSON.stringify({result:sessionVersion}),{status:200});
   if(command[0]==="INCR")return new Response(JSON.stringify({result:++sessionVersion}),{status:200});
-  if(command[0]==="SET")return new Response(JSON.stringify({result:"OK"}),{status:200});
-  if(command[0]==="EVAL"&&command.length===4)return new Response(JSON.stringify({result:"1"}),{status:200});
+  if(command[0]==="SET"){challengeKeys.add(String(command[1]));return new Response(JSON.stringify({result:"OK"}),{status:200});}
+  if(command[0]==="EVAL"&&command.length===4){const key=String(command[3]);const used=challengeKeys.has(key);challengeKeys.delete(key);return new Response(JSON.stringify({result:used?"1":null}),{status:200});}
   if(command[0]==="EVAL")return new Response(JSON.stringify({result:[1,60]}),{status:200});
   return new Response(JSON.stringify({result:"OK"}),{status:200});
  }) as typeof fetch;
