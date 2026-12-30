@@ -115,6 +115,7 @@ export function initDb(): Promise<void> {
   // WAL: خواندن داشبورد، نوشتن heartbeat را قفل نمی‌کند (برای ۱۰۰۰ کلاینت لازم است)
   await rawAll("PRAGMA journal_mode=WAL");
   await rawRun("PRAGMA synchronous=NORMAL");
+  await rawRun("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
 
   await rawRun(`CREATE TABLE IF NOT EXISTS clients (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -302,8 +303,6 @@ export function initDb(): Promise<void> {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
-  const alertCooldownColumns = await rawAll<any>("PRAGMA table_info(alert_rules)");
-  if (!alertCooldownColumns.some((column) => column.name === "cooldown_seconds")) await rawRun("ALTER TABLE alert_rules ADD COLUMN cooldown_seconds INTEGER NOT NULL DEFAULT 0");
   const defaultRuleTime = new Date().toISOString();
   await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     ["agent-offline-5m","Agent بیش از ۵ دقیقه آفلاین","agent_offline_seconds",">",300,0,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
@@ -322,30 +321,18 @@ export function initDb(): Promise<void> {
     ["latency-high","تأخیر شبکه بیش از ۲۵۰ میلی‌ثانیه","latency_ms",">",250,180,"warning",1,"{}",defaultRuleTime,defaultRuleTime]);
   await rawRun("INSERT OR IGNORE INTO alert_rules(rule_key,name,metric,operator,threshold,duration_seconds,severity,enabled,scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     ["packet-loss-high","Packet loss بیش از ۵٪","packet_loss_percent",">",5,180,"critical",1,"{}",defaultRuleTime,defaultRuleTime]);
-  await rawRun(`CREATE TABLE IF NOT EXISTS network_event_audit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    event_id INTEGER NOT NULL,
-    action TEXT NOT NULL,
-    previous_status TEXT,
-    new_status TEXT NOT NULL,
-    actor TEXT NOT NULL,
-    details_json TEXT,
-    created_at TEXT NOT NULL
-  )`);
-  await rawRun(`CREATE TABLE IF NOT EXISTS admin_audit_log (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    actor TEXT NOT NULL,
-    action TEXT NOT NULL,
-    resource_type TEXT NOT NULL,
-    resource_id TEXT,
-    details_json TEXT NOT NULL DEFAULT '{}',
-    source_ip TEXT,
-    created_at TEXT NOT NULL
-  )`);
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_log(created_at DESC,id DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_log(actor,created_at DESC)");
-  await rawRun("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_001_admin_audit_log",new Date().toISOString()]);
+  await applySchemaMigration("20261230_001_admin_audit_log",async()=>{
+    await rawRun(`CREATE TABLE IF NOT EXISTS network_event_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER NOT NULL,action TEXT NOT NULL,
+      previous_status TEXT,new_status TEXT NOT NULL,actor TEXT NOT NULL,details_json TEXT,created_at TEXT NOT NULL
+    )`);
+    await rawRun(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,resource_type TEXT NOT NULL,
+      resource_id TEXT,details_json TEXT NOT NULL DEFAULT '{}',source_ip TEXT,created_at TEXT NOT NULL
+    )`);
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_log(created_at DESC,id DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_log(actor,created_at DESC)");
+  });
   await rawRun(`CREATE TABLE IF NOT EXISTS alert_rule_states (
     rule_id INTEGER NOT NULL,
     agent_id TEXT NOT NULL,
@@ -360,20 +347,15 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL
   )`);
 
-  await rawRun(`CREATE TABLE IF NOT EXISTS admin_users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    display_name TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer')),
-    is_active INTEGER NOT NULL DEFAULT 1,
-    must_change_password INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    last_login_at TEXT
-  )`);
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_users_active_role ON admin_users(is_active,role)");
-  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_004_database_admin_users",new Date().toISOString()]);
+  await applySchemaMigration("20261230_004_database_admin_users",async()=>{
+    await rawRun(`CREATE TABLE IF NOT EXISTS admin_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE COLLATE NOCASE,display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer')),
+      is_active INTEGER NOT NULL DEFAULT 1,must_change_password INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,updated_at TEXT NOT NULL,last_login_at TEXT
+    )`);
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_users_active_role ON admin_users(is_active,role)");
+  });
   await applySchemaMigration("20261230_005_admin_totp_mfa",async()=>{
     const columns=await rawAll<any>("PRAGMA table_info(admin_users)");
     if(!columns.some((column)=>column.name==="mfa_enabled"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0");
@@ -678,136 +660,136 @@ export function initDb(): Promise<void> {
     PRIMARY KEY(agent_id, inventory_type)
   )`);
 
-  const softwareColumns = await rawAll<any>("PRAGMA table_info(software_inventory)");
-  if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
-  if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_outdated ON software_inventory(is_outdated,lower(name))");
-  const serviceTelemetryColumns = await rawAll<any>("PRAGMA table_info(telemetry_samples)");
-  if (!serviceTelemetryColumns.some((column) => column.name === "service_status_json")) await rawRun("ALTER TABLE telemetry_samples ADD COLUMN service_status_json TEXT");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_monitoring_targets_enabled ON monitoring_targets(enabled,interval_seconds)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_probe_results_target_time ON monitoring_probe_results(target_id,checked_at DESC)");
-    await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_history_agent_time ON hardware_change_history(agent_id,detected_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_agent_time ON software_change_history(agent_id,detected_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_name ON software_change_history(lower(software_name),detected_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_software_catalog_key ON software_version_catalog(name_key,publisher_key)");
+  await applySchemaMigration("20261230_006_legacy_compatibility_columns",async()=>{
+    const softwareColumns = await rawAll<any>("PRAGMA table_info(software_inventory)");
+    if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
+    if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_software_outdated ON software_inventory(is_outdated,lower(name))");
+    const serviceTelemetryColumns = await rawAll<any>("PRAGMA table_info(telemetry_samples)");
+    if (!serviceTelemetryColumns.some((column) => column.name === "service_status_json")) await rawRun("ALTER TABLE telemetry_samples ADD COLUMN service_status_json TEXT");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_monitoring_targets_enabled ON monitoring_targets(enabled,interval_seconds)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_probe_results_target_time ON monitoring_probe_results(target_id,checked_at DESC)");
+      await rawRun("CREATE INDEX IF NOT EXISTS idx_hardware_history_agent_time ON hardware_change_history(agent_id,detected_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_agent_time ON software_change_history(agent_id,detected_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_software_history_name ON software_change_history(lower(software_name),detected_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_software_catalog_key ON software_version_catalog(name_key,publisher_key)");
 
-  const telemetryColumns = await rawAll<any>("PRAGMA table_info(telemetry_samples)");
-  if (!telemetryColumns.some((column) => column.name === "disk_health")) await rawRun("ALTER TABLE telemetry_samples ADD COLUMN disk_health TEXT");
+    const telemetryColumns = await rawAll<any>("PRAGMA table_info(telemetry_samples)");
+    if (!telemetryColumns.some((column) => column.name === "disk_health")) await rawRun("ALTER TABLE telemetry_samples ADD COLUMN disk_health TEXT");
 
-  const eventColumns = await rawAll<any>("PRAGMA table_info(network_events)");
-  const eventAdditions: Array<[string,string]> = [
-    ["status", "TEXT NOT NULL DEFAULT 'New'"],
-    ["dedupe_key", "TEXT"],
-    ["occurrence_count", "INTEGER NOT NULL DEFAULT 1"],
-    ["resolved_at", "TEXT"],
-    ["suppressed_until", "TEXT"],
-    ["updated_at", "TEXT"]
-  ];
-  for (const [name,type] of eventAdditions) {
-    if (!eventColumns.some((column) => column.name === name)) await rawRun(`ALTER TABLE network_events ADD COLUMN ${name} ${type}`);
-  }
-  await rawRun("UPDATE network_events SET status=CASE WHEN acknowledged_at IS NOT NULL THEN 'Acknowledged' ELSE COALESCE(status,'New') END");
-  await rawRun("UPDATE network_events SET updated_at=COALESCE(updated_at,created_at)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_status ON network_events(status,created_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_event_audit_event_time ON network_event_audit(event_id,created_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_dedupe ON network_events(dedupe_key,status)");
-
-  const clients = await rawAll<any>("PRAGMA table_info(clients)");
-  if (!clients.some((column) => column.name === "api_key_hash")) {
-    await rawRun("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
-  }
-
-  // ستون‌های مشخصات سخت‌افزار (ارسالی از Agent)
-  const hardwareColumns: Array<[string, string]> = [
-    ["manufacturer", "TEXT"],
-    ["model", "TEXT"],
-    ["serial_number", "TEXT"],
-    ["bios_version", "TEXT"],
-    ["last_boot", "TEXT"],
-    ["disk_total_gb", "REAL"],
-    ["disk_free_gb", "REAL"],
-    ["domain", "TEXT"],
-    ["domain_joined", "INTEGER"]
-  ];
-  for (const [name, type] of hardwareColumns) {
-    if (!clients.some((column) => column.name === name)) {
-      await rawRun(`ALTER TABLE clients ADD COLUMN ${name} ${type}`);
+    const eventColumns = await rawAll<any>("PRAGMA table_info(network_events)");
+    const eventAdditions: Array<[string,string]> = [
+      ["status", "TEXT NOT NULL DEFAULT 'New'"],
+      ["dedupe_key", "TEXT"],
+      ["occurrence_count", "INTEGER NOT NULL DEFAULT 1"],
+      ["resolved_at", "TEXT"],
+      ["suppressed_until", "TEXT"],
+      ["updated_at", "TEXT"]
+    ];
+    for (const [name,type] of eventAdditions) {
+      if (!eventColumns.some((column) => column.name === name)) await rawRun(`ALTER TABLE network_events ADD COLUMN ${name} ${type}`);
     }
-  }
+    await rawRun("UPDATE network_events SET status=CASE WHEN acknowledged_at IS NOT NULL THEN 'Acknowledged' ELSE COALESCE(status,'New') END");
+    await rawRun("UPDATE network_events SET updated_at=COALESCE(updated_at,created_at)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_status ON network_events(status,created_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_event_audit_event_time ON network_event_audit(event_id,created_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_dedupe ON network_events(dedupe_key,status)");
 
-  const heartbeats = await rawAll<any>("PRAGMA table_info(heartbeats)");
-  if (!heartbeats.some((column) => column.name === "latency_ms")) {
-    await rawRun("ALTER TABLE heartbeats ADD COLUMN latency_ms INTEGER");
-  }
+    const clients = await rawAll<any>("PRAGMA table_info(clients)");
+    if (!clients.some((column) => column.name === "api_key_hash")) {
+      await rawRun("ALTER TABLE clients ADD COLUMN api_key_hash TEXT");
+    }
 
-  const directoryComputers = await rawAll<any>("PRAGMA table_info(directory_computers)");
-  if (!directoryComputers.some((column) => column.name === "ipv4_address")) {
-    await rawRun("ALTER TABLE directory_computers ADD COLUMN ipv4_address TEXT");
-  }
+    // ستون‌های مشخصات سخت‌افزار (ارسالی از Agent)
+    const hardwareColumns: Array<[string, string]> = [
+      ["manufacturer", "TEXT"],
+      ["model", "TEXT"],
+      ["serial_number", "TEXT"],
+      ["bios_version", "TEXT"],
+      ["last_boot", "TEXT"],
+      ["disk_total_gb", "REAL"],
+      ["disk_free_gb", "REAL"],
+      ["domain", "TEXT"],
+      ["domain_joined", "INTEGER"]
+    ];
+    for (const [name, type] of hardwareColumns) {
+      if (!clients.some((column) => column.name === name)) {
+        await rawRun(`ALTER TABLE clients ADD COLUMN ${name} ${type}`);
+      }
+    }
 
-  const networkHosts = await rawAll<any>("PRAGMA table_info(network_hosts)");
-  const additions: string[] = [];
+    const heartbeats = await rawAll<any>("PRAGMA table_info(heartbeats)");
+    if (!heartbeats.some((column) => column.name === "latency_ms")) {
+      await rawRun("ALTER TABLE heartbeats ADD COLUMN latency_ms INTEGER");
+    }
 
-  if (!networkHosts.some((column) => column.name === "username")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN username TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "mac")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN mac TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "adapter")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN adapter TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "subnet")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN subnet TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "method")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN method TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "identity_diagnostics")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN identity_diagnostics TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "device_type")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN device_type TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "services")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN services TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "first_seen")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN first_seen TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "last_seen")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "missed_scans")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0");
-  }
-  if (!networkHosts.some((column) => column.name === "device_vendor")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN device_vendor TEXT");
-  }
-  if (!networkHosts.some((column) => column.name === "detection_confidence")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN detection_confidence REAL NOT NULL DEFAULT 0.1");
-  }
-  if (!networkHosts.some((column) => column.name === "evidence_json")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}'");
-  }
-  if (!networkHosts.some((column) => column.name === "identity_key")) {
-    additions.push("ALTER TABLE network_hosts ADD COLUMN identity_key TEXT");
-  }
+    const directoryComputers = await rawAll<any>("PRAGMA table_info(directory_computers)");
+    if (!directoryComputers.some((column) => column.name === "ipv4_address")) {
+      await rawRun("ALTER TABLE directory_computers ADD COLUMN ipv4_address TEXT");
+    }
 
-  // Run migrations sequentially inside the initialization queue; never enqueue public all()/run() here.
-  for (const sql of additions) await rawRun(sql);
-  await rawRun("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_created_at ON network_events(created_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_agent_time ON telemetry_samples(agent_id,collected_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_time ON telemetry_samples(collected_at)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_alert_rules_enabled ON alert_rules(enabled,metric)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_alert_rule_states_agent ON alert_rule_states(agent_id,updated_at)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_host_snapshots_run ON network_scan_host_snapshots(run_id,identity_key)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_run_ranges_run ON network_scan_run_ranges(run_id,status)");
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
+    const networkHosts = await rawAll<any>("PRAGMA table_info(network_hosts)");
+    const additions: string[] = [];
+
+    if (!networkHosts.some((column) => column.name === "username")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN username TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "mac")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN mac TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "adapter")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN adapter TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "subnet")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN subnet TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "method")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN method TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "identity_diagnostics")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN identity_diagnostics TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "device_type")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN device_type TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "services")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN services TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "first_seen")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN first_seen TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "last_seen")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN last_seen TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "missed_scans")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN missed_scans INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!networkHosts.some((column) => column.name === "device_vendor")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN device_vendor TEXT");
+    }
+    if (!networkHosts.some((column) => column.name === "detection_confidence")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN detection_confidence REAL NOT NULL DEFAULT 0.1");
+    }
+    if (!networkHosts.some((column) => column.name === "evidence_json")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}'");
+    }
+    if (!networkHosts.some((column) => column.name === "identity_key")) {
+      additions.push("ALTER TABLE network_hosts ADD COLUMN identity_key TEXT");
+    }
+    for (const sql of additions) await rawRun(sql);
+    await rawRun("UPDATE network_hosts SET first_seen=COALESCE(first_seen, scanned_at), last_seen=COALESCE(last_seen, scanned_at)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_last_seen ON network_hosts(last_seen)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_created_at ON network_events(created_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_agent_time ON telemetry_samples(agent_id,collected_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_telemetry_time ON telemetry_samples(collected_at)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_events_acknowledged ON network_events(acknowledged_at,created_at DESC)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_alert_rules_enabled ON alert_rules(enabled,metric)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_alert_rule_states_agent ON alert_rule_states(agent_id,updated_at)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_runs_started_at ON network_scan_runs(started_at)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_host_snapshots_run ON network_scan_host_snapshots(run_id,identity_key)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_scan_run_ranges_run ON network_scan_run_ranges(run_id,status)");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_subnet_last_seen ON network_hosts(subnet,last_seen)");
+  });
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_mac ON network_hosts(mac)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_network_hosts_identity_key ON network_hosts(identity_key)");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_switch_ports_mac ON network_switch_ports(mac)");
