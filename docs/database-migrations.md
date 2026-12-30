@@ -11,7 +11,7 @@
 
 ## Current ledger
 
-The current ledger includes the canonical asset registry migration (`20261230_002_canonical_asset_registry`), asset merge lifecycle (`20261230_003_asset_merge_lifecycle`), and TOTP MFA columns (`20261230_005_admin_totp_mfa`). Some older baseline/compatibility schema setup remains idempotent bootstrap logic in `initDb`; it is not yet fully converted to the transactional runner and remains tracked in the project completion checklist.
+The current ledger includes the admin audit tables (`20261230_001_admin_audit_log`), canonical asset registry (`20261230_002_canonical_asset_registry`), asset merge lifecycle (`20261230_003_asset_merge_lifecycle`), database admin users (`20261230_004_database_admin_users`), TOTP MFA columns (`20261230_005_admin_totp_mfa`) and legacy compatibility columns/indexes (`20261230_006_legacy_compatibility_columns`). The initial baseline `CREATE TABLE IF NOT EXISTS` setup remains idempotent bootstrap logic; all current ALTER TABLE compatibility changes are covered by versioned migrations.
 
 ## Multi-instance deployments
 
