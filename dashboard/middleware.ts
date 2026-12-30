@@ -59,12 +59,10 @@ export function middleware(request: NextRequest) {
 
   if (request.nextUrl.pathname.startsWith("/api/") && !["/api/heartbeat","/api/endpoint-inventory","/api/health"].includes(request.nextUrl.pathname)) {
     const isScan = request.nextUrl.pathname === "/api/network-scan";
-    const isAuth = request.nextUrl.pathname.startsWith("/api/admin-auth");
     const configuredLimit=Number(process.env.API_RATE_LIMIT_PER_MINUTE||120);
     const baseLimit=Number.isFinite(configuredLimit)?Math.max(30,Math.min(600,Math.floor(configuredLimit))):120;
-    const limit = isAuth ? 10 : isScan ? 6 : baseLimit;
-    const windowMs = isAuth ? 15*60*1000 : 60*1000;
-    const retry = rateLimit(request,limit,windowMs,isAuth?"auth":isScan?"scan":"api");
+    const limit = isScan ? 6 : baseLimit;
+    const retry = rateLimit(request,limit,60*1000,isScan?"scan":"api");
     if (retry !== null) return secureHeaders(new NextResponse("Rate limit exceeded.", { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } }));
   }
   // Agent endpoints authenticate with per-agent keys instead of dashboard Basic Auth.
@@ -102,6 +100,8 @@ export function middleware(request: NextRequest) {
   const supplied = request.headers.get("authorization") || "";
   const matched = identities.find((item) => supplied === basicToken(item.username,item.password));
   if (!matched) {
+    const authRetry=rateLimit(request,10,15*60*1000,"auth-fail");
+    if(authRetry!==null)return secureHeaders(new NextResponse("Too many failed authentication attempts.",{status:429,headers:{"Retry-After":String(authRetry),"Cache-Control":"no-store"}}));
     return secureHeaders(new NextResponse("Authentication required.", {
       status: 401,
       headers: {
