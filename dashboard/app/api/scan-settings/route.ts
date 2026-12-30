@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "ساختار تنظیمات نامعتبر است." }, { status: 400 });
     }
     const settings = await saveScanSettings(body.settings);
-    await recordAdminAudit({actor:process.env.ADMIN_USERNAME||"admin",action:"scan_settings_updated",resourceType:"scan_settings",details:{profile:settings.profile,enabled:settings.enabled,intervalSeconds:settings.intervalSeconds},sourceIp:request.headers.get("x-real-ip")});
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"scan_settings_updated",resourceType:"scan_settings",details:{profile:settings.profile,enabled:settings.enabled,intervalSeconds:settings.intervalSeconds},sourceIp:request.headers.get("x-real-ip")});
 
     return NextResponse.json({ ok: true, settings }, {
       headers: { "Cache-Control": "no-store" }
