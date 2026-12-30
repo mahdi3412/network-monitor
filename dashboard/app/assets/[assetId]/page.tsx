@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 
 export default function AssetDetailPage(){
   const params=useParams<{assetId:string}>();
-  const assetId=decodeURIComponent(String(params.assetId||""));
+  const assetId=String(params.assetId||"");
   const [data,setData]=useState<any>(null);
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(true);
