@@ -1,4 +1,5 @@
 import { all, initDb, run, runWithId } from "./db";
+import { randomUUID } from "node:crypto";
 import { isOutdatedVersion } from "./software-version";
 
 async function auditSystemTransition(eventId:number,newStatus:string,action:string,nowIso:string) {
@@ -137,6 +138,27 @@ export function matchesRule(value:number,operator:string,threshold:number) {
 
 const metricEvaluationQueues = new Map<string,Promise<void>>();
 
+export async function withDistributedAlertLock<T>(key:string,ttlMs:number,work:()=>Promise<T>):Promise<{acquired:boolean;value?:T}>{
+ const rawUrl=process.env.UPSTASH_REDIS_REST_URL||"",url=rawUrl.endsWith("/")?rawUrl.slice(0,-1):rawUrl,token=process.env.UPSTASH_REDIS_REST_TOKEN||"";
+ if(!url&&!token)return {acquired:true,value:await work()};
+ if(!url.startsWith("https://")||!token)throw new Error("Shared alert lock requires complete Upstash Redis REST configuration.");
+ const lockToken=randomUUID();
+ const command=async(args:string[])=>{
+  const response=await fetch(url,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(args),cache:"no-store"});
+  if(!response.ok)throw new Error("Shared alert lock service unavailable.");
+  const data=await response.json() as {result?:unknown};
+  if(!Object.prototype.hasOwnProperty.call(data,"result"))throw new Error("Invalid shared alert lock response.");
+  return data.result;
+ };
+ const acquired=await command(["SET",key,lockToken,"NX","PX",String(Math.max(1000,Math.floor(ttlMs)))]);
+ if(acquired!=="OK")return {acquired:false};
+ try{return {acquired:true,value:await work()};}
+ finally{
+  const script="if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end";
+  await command(["EVAL",script,"1",key,lockToken]).catch(error=>console.error("alert distributed lock release failed",error));
+ }
+}
+
 async function evaluateAgentMetricsCore(agentId:string, ip:string|null, snapshot:MetricSnapshot, now=new Date()) {
   const rules=await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1");
   const nowIso=now.toISOString(), nowMs=now.getTime();
@@ -193,7 +215,7 @@ export async function evaluateAgentMetrics(agentId:string,ip:string|null,snapsho
   metricEvaluationQueues.set(key,current);
   await previous.catch(()=>undefined);
   try {
-    await evaluateAgentMetricsCore(agentId,ip,snapshot,now);
+    await withDistributedAlertLock("network-monitor:alert-agent:"+encodeURIComponent(key),30000,()=>evaluateAgentMetricsCore(agentId,ip,snapshot,now));
   } finally {
     release();
     if(metricEvaluationQueues.get(key)===current)metricEvaluationQueues.delete(key);
@@ -205,6 +227,7 @@ export async function evaluateScheduledRules(now = new Date()) {
   if (offlineEvaluationRunning) return;
   offlineEvaluationRunning = true;
   try {
+    await withDistributedAlertLock("network-monitor:alert-scheduled-rules",900000,async()=>{
     await initDb();
     const rules = await all<Rule>("SELECT id,rule_key,name,metric,operator,threshold,duration_seconds,cooldown_seconds,severity,scope_json FROM alert_rules WHERE enabled=1 AND metric IN ('agent_offline_seconds','inventory_stale_hours','agent_version_outdated')");
     if (!rules.length) return;
@@ -256,6 +279,7 @@ export async function evaluateScheduledRules(now = new Date()) {
         await run("UPDATE alert_rule_states SET event_id=?,updated_at=? WHERE rule_id=? AND agent_id=?",[eventId,nowIso,rule.id,client.agent_id]);
       }
     }
+    });
   } finally { offlineEvaluationRunning = false; }
 }
 
