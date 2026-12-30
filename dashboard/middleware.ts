@@ -112,6 +112,11 @@ export function middleware(request: NextRequest) {
     }));
   }
 
+  const adminOnlyPath = ["/admin-audit","/api/admin-audit","/settings","/api/scan-settings","/alert-rules","/api/alert-rules"].some(path=>request.nextUrl.pathname===path||request.nextUrl.pathname.startsWith(path+"/"));
+  if(adminOnlyPath&&matched.role!=="admin"){
+    return secureHeaders(new NextResponse("Administrator role required for this resource.",{status:403,headers:{"Cache-Control":"no-store"}}));
+  }
+
   if (!["GET","HEAD","OPTIONS"].includes(request.method)) {
     const pathname=request.nextUrl.pathname;
     const operatorAllowed = pathname === "/api/network-scan" || pathname === "/api/network-events";
