@@ -3,6 +3,7 @@ import { Resolver } from "node:dns/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { all, initDb, run, runWithId } from "./db";
+import { withDistributedAlertLock } from "./alert-engine";
 
 const execFileAsync=promisify(execFile);
 type Target={id:number;name:string;kind:"tcp"|"icmp"|"dns";host:string;port:number|null;query_name:string|null;interval_seconds:number;timeout_ms:number};
@@ -91,6 +92,7 @@ async function probeTarget(target:Target,now:Date){
 }
 
 export async function evaluateMonitoringTargets(now=new Date()){
+ const lock=await withDistributedAlertLock("network-monitor:monitoring-target-probes",900000,async()=>{
  if(running)return;
  running=true;
  try{
@@ -111,4 +113,6 @@ export async function evaluateMonitoringTargets(now=new Date()){
    await run("DELETE FROM monitoring_probe_results WHERE checked_at<?",[cutoff]);
   }
  }finally{running=false;}
+ });
+ if(!lock.acquired)return;
 }
