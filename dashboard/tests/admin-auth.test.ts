@@ -91,3 +91,14 @@ test("admin API requests are rate limited with Retry-After",()=>{
  assert.ok(Number(last?.headers.get("Retry-After"))>=1);
  delete process.env.TRUST_PROXY_HEADERS;delete process.env.API_RATE_LIMIT_PER_MINUTE;
 });
+
+
+test("administrator subnet allow-list is enforced only with trusted proxy client IP",()=>{
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
+ process.env.TRUST_PROXY_HEADERS="true";process.env.ADMIN_ALLOWED_CIDRS="192.0.2.0/24,198.51.100.8/32";
+ const allowed=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"192.0.2.55"}}));
+ assert.equal(allowed.headers.get("x-middleware-next"),"1");
+ const denied=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"203.0.113.7"}}));
+ assert.equal(denied.status,403);
+ delete process.env.TRUST_PROXY_HEADERS;delete process.env.ADMIN_ALLOWED_CIDRS;
+});
