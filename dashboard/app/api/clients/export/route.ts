@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deflateRawSync } from "node:zlib";
 import { all, initDb } from "../../../../lib/db";
+import { recordAdminAudit } from "../../../../lib/admin-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
