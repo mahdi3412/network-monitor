@@ -5,6 +5,7 @@ import { recordAdminAudit } from "../../../../lib/admin-audit";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
+function sourceIp(request:Request){return process.env.TRUST_PROXY_HEADERS==="true"?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim().slice(0,80)||null:null;}
 export async function POST(request:Request){
   try{
     await initDb();
@@ -18,7 +19,7 @@ export async function POST(request:Request){
     let sessionVersion:number;
     try{await revokeAdminSessions(username);sessionVersion=await getAdminSessionVersion(username);}catch(error){console.error("admin session revocation unavailable",error);return NextResponse.json({error:"سرویس ابطال نشست در دسترس نیست؛ رمز تغییر نکرد."},{status:503,headers:{"Cache-Control":"no-store"}});}
     await run("UPDATE admin_users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?",[hashAdminPassword(next),new Date().toISOString(),user.id]);
-    await recordAdminAudit({actor:username,action:"admin_user_password_change",resourceType:"admin_user",resourceId:String(user.id),details:{selfService:true}});
+    await recordAdminAudit({actor:username,action:"admin_user_password_change",resourceType:"admin_user",resourceId:String(user.id),details:{selfService:true},sourceIp:sourceIp(request)});
     const secret=process.env.ADMIN_SESSION_SECRET||"";
     if(secret.length<32)return NextResponse.json({error:"ADMIN_SESSION_SECRET پیکربندی نشده است."},{status:503});
     const token=createAdminSessionToken({username,role:user.role as AdminRole,secret,sessionVersion,mustChangePassword:false});
