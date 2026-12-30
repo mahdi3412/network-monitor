@@ -28,7 +28,7 @@ TRUST_PROXY_HEADERS=true
 
 ## نقش‌ها و حساب‌ها
 
-حساب‌های محیطی `ADMIN_USERNAME` و `ADMIN_PASSWORD` برای bootstrap و سازگاری عقب‌رو حفظ شده‌اند. پس از ورود با حساب bootstrap، مدیر می‌تواند از صفحه `/admin-users` حساب‌های دیتابیسی با نقش Admin/Operator/Viewer بسازد، غیرفعال کند، نقش را تغییر دهد یا رمز را reset کند. رمز حساب‌های دیتابیسی با scrypt و salt تصادفی ذخیره می‌شود؛ کاربر در ورود اولیه باید رمز خود را تغییر دهد. نشست امضاشده حداکثر یک ساعت اعتبار دارد. غیرفعال‌سازی یا تغییر نقش، نشست قبلی را پس از انقضای آن بی‌اعتبار می‌کند؛ برای قطع فوری همه نشست‌ها، `ADMIN_SESSION_SECRET` را rotate کنید. رمزها و secretها را در Git یا issue ثبت نکنید. روی Windows نصب‌کننده ACL فایل `dashboard/.env.local` را به SYSTEM و Administrators محدود می‌کند. در Linux، فایل env را با مجوز `0600` نگه دارید یا از secret manager سرویس استفاده کنید؛ در نسخه فعلی Vault/KMS اختصاصی وجود ندارد. با `ADMIN_ALLOWED_CIDRS=192.168.10.0/24,10.20.1.15/32` می‌توان دسترسی مدیریتی را به فهرست IPv4 CIDR محدود کرد؛ این قابلیت به `TRUST_PROXY_HEADERS=true` و reverse proxyای نیاز دارد که `X-Forwarded-For` را overwrite کند. در صورت نبود IP معتبر، درخواست رد می‌شود. برای ادامه کار زمان‌بند داخلی در این حالت، `ADMIN_INTERNAL_API_TOKEN` تصادفی با حداقل ۳۲ نویسه تنظیم کنید؛ این secret را در Git یا log قرار ندهید. رمز حساب bootstrap باید حداقل ۲۰ نویسه و رمز حساب‌های دیتابیسی حداقل ۱۴ نویسه و برای هر حساب یکتا باشد. برای ورود حساب‌های دیتابیسی، `ADMIN_SESSION_SECRET` را با حداقل ۳۲ نویسه تصادفی در `.env.local` تنظیم کنید؛ نمونه آن در `.env.example` آمده است. روی PowerShell می‌توانید مقدار تصادفی را با `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))` بسازید؛ در Linux از `openssl rand -base64 48` استفاده کنید. بعد از تغییر secret، سرویس Dashboard را restart کنید.
+حساب‌های محیطی `ADMIN_USERNAME` و `ADMIN_PASSWORD` برای bootstrap و سازگاری عقب‌رو حفظ شده‌اند. پس از ورود با حساب bootstrap، مدیر می‌تواند از صفحه `/admin-users` حساب‌های دیتابیسی با نقش Admin/Operator/Viewer بسازد، غیرفعال کند، نقش را تغییر دهد یا رمز را reset کند. رمز حساب‌های دیتابیسی با scrypt و salt تصادفی ذخیره می‌شود؛ کاربر در ورود اولیه باید رمز خود را تغییر دهد. نشست امضاشده حداکثر یک ساعت اعتبار دارد. MFA مبتنی بر TOTP و کدهای بازیابی یک‌بارمصرف برای حساب‌های دیتابیسی پیاده‌سازی شده است و برای استفاده به `ADMIN_MFA_ENCRYPTION_KEY` و Redis مشترک نیاز دارد. تغییر نقش، غیرفعال‌سازی حساب و بازنشانی رمز، نسخه نشست را در Redis مشترک افزایش می‌دهد و نشست‌های قبلی را فوراً بی‌اعتبار می‌کند. این قابلیت برای حساب‌های دیتابیسی به Redis مشترک و تنظیم هر دو متغیر `UPSTASH_REDIS_REST_URL` و `UPSTASH_REDIS_REST_TOKEN` نیاز دارد. رمزها و secretها را در Git یا issue ثبت نکنید. روی Windows نصب‌کننده ACL فایل `dashboard/.env.local` را به SYSTEM و Administrators محدود می‌کند. در Linux، فایل env را با مجوز `0600` نگه دارید یا از secret manager سرویس استفاده کنید؛ در نسخه فعلی Vault/KMS اختصاصی وجود ندارد. با `ADMIN_ALLOWED_CIDRS=192.168.10.0/24,10.20.1.15/32` می‌توان دسترسی مدیریتی را به فهرست IPv4 CIDR محدود کرد؛ این قابلیت به `TRUST_PROXY_HEADERS=true` و reverse proxyای نیاز دارد که `X-Forwarded-For` را overwrite کند. در صورت نبود IP معتبر، درخواست رد می‌شود. برای ادامه کار زمان‌بند داخلی در این حالت، `ADMIN_INTERNAL_API_TOKEN` تصادفی با حداقل ۳۲ نویسه تنظیم کنید؛ این secret را در Git یا log قرار ندهید. رمز حساب bootstrap باید حداقل ۲۰ نویسه و رمز حساب‌های دیتابیسی حداقل ۱۴ نویسه و برای هر حساب یکتا باشد. برای ورود حساب‌های دیتابیسی، `ADMIN_SESSION_SECRET` را با حداقل ۳۲ نویسه تصادفی در `.env.local` تنظیم کنید؛ نمونه آن در `.env.example` آمده است. روی PowerShell می‌توانید مقدار تصادفی را با `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))` بسازید؛ در Linux از `openssl rand -base64 48` استفاده کنید. بعد از تغییر secret، سرویس Dashboard را restart کنید.
 
 | متغیرها | نقش | مجوز |
 |---|---|---|
@@ -36,7 +36,7 @@ TRUST_PROXY_HEADERS=true
 | `ADMIN_OPERATOR_USERNAME`, `ADMIN_OPERATOR_PASSWORD` | Operator | خواندن، شروع/توقف اسکن، تغییر وضعیت رخداد |
 | `ADMIN_VIEWER_USERNAME`, `ADMIN_VIEWER_PASSWORD` | Viewer | فقط GET/HEAD |
 
-حساب مدیر اصلی الزامی است. حساب‌های Operator و Viewer اختیاری‌اند. تغییر نقش‌ها با ویرایش env و restart سرویس انجام می‌شود. مدیریت چرخه عمر حساب‌ها، بازیابی رمز، MFA و SSO/LDAP هنوز در فهرست توسعه‌های بعدی است؛ Basic Auth جایگزین سامانه هویت سازمانی کامل نیست.
+حساب مدیر اصلی الزامی است. حساب‌های Operator و Viewer اختیاری‌اند. تغییر نقش‌ها با ویرایش env و restart سرویس انجام می‌شود. SSO سازمانی و اتصال مستقیم ورود کاربران به LDAP/AD همچنان در فهرست توسعه‌های بعدی است؛ Basic Auth جایگزین سامانه هویت سازمانی کامل نیست.
 
 ## Rate limiting
 
@@ -46,8 +46,8 @@ TRUST_PROXY_HEADERS=true
 
 - APIهای مدیریتی به‌صورت پیش‌فرض حداکثر ۱۲۰ درخواست در دقیقه برای هر آدرس کلاینت (قابل تنظیم با `API_RATE_LIMIT_PER_MINUTE`) می‌پذیرند؛ بازه محدود ۳۰ تا ۶۰۰ است.
 - اسکن شبکه سقف ۶ درخواست در دقیقه دارد؛ احراز هویت ۱۰ تلاش در ۱۵ دقیقه.
-- شمارنده فعلی در حافظه هر process است. فقط پشت پراکسی مورد اعتماد با `TRUST_PROXY_HEADERS=true` بر اساس IP کلاینت جدا می‌شود؛ در اجرای مستقیم، همه درخواست‌ها در یک bucket مشترک قرار می‌گیرند. در استقرار چند replica، rate limiting توزیع‌شده باید روی پراکسی/WAF یا یک store مشترک اضافه شود.
-- allow-list فعلی برای IPv4 CIDR است؛ برای محیط IPv6 باید سیاست شبکه روی reverse proxy/firewall اعمال شود.
+- با تنظیم هم‌زمان `UPSTASH_REDIS_REST_URL` و `UPSTASH_REDIS_REST_TOKEN`، شمارنده اتمیک Redis بین replicaها مشترک است؛ در صورت خطای سرویس، درخواست‌ها fail-closed و با 503 رد می‌شوند. بدون Redis، محدودکننده حافظه‌ای فقط برای نصب تک‌نمونه‌ای مناسب است.
+- `ADMIN_ALLOWED_CIDRS` از IPv4 و IPv6 CIDR پشتیبانی می‌کند؛ جزئیات در بخش IPv4 و IPv6 همین راهنما آمده است.
 - عملیات اسکن، تغییر تنظیمات اسکن، قوانین هشدار و تغییر وضعیت رخدادها در `admin_audit_log` ثبت می‌شوند. مسیر `/admin-audit` برای مشاهده آن‌هاست.
 - Audit در حال حاضر برای مجموعه عملیات مدیریتی حساس ذکرشده پوشش دارد؛ این هنوز به معنی audit کامل تمام درخواست‌ها یا دسترسی read-only نیست.
 
@@ -92,7 +92,7 @@ TRUST_PROXY_HEADERS=true
 
 ## مقیاس‌پذیری و مرزهای معماری
 
-- SQLite با WAL برای یک نصب مرکزی سبک و یک process برنامه مناسب است. قفل‌های ارزیابی هشدار در حافظه هر process هستند و SQLite به‌تنهایی هماهنگی چند replica را حل نمی‌کند.
+- SQLite با WAL برای یک نصب مرکزی سبک و یک process برنامه مناسب است. با Redis مشترک، lease توزیع‌شده برای ارزیابی هشدارها و Probeهای مقصد شبکه فعال می‌شود؛ این موضوع به‌تنهایی محدودیت SQLite برای نوشتن هم‌زمان چند replica را برطرف نمی‌کند.
 - برای چند replica یا چند Site، پیش از افزایش بار، دیتابیس را به PostgreSQL منتقل کنید و قفل توزیع‌شده/صف job و cache مشترک را طراحی کنید.
 - مدل فعلی Agent و device discovery از نظر جریان داده جدا هستند؛ اما تکمیل کامل Device Identity به مدل canonical asset مستقل، شناسه‌های پایدار، منابع شواهد و قواعد ادغام/تفکیک نیاز دارد.
 - ماژول‌های منطقی پیشنهادی برای تکامل: Agent Manager، Endpoint Inventory، Discovery Engine، Device Identity، Network Topology، Monitoring Engine، Alert Engine، Reporting، Directory Integration و Administration.
