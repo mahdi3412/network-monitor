@@ -126,7 +126,14 @@ export async function middleware(request: NextRequest) {
   const basicMatch=identities.find((item)=>request.headers.get("authorization")===basicToken(item.username,item.password));
   const matched=session?{role:session.role,username:session.username}:basicMatch;
 
-  if(publicLoginPath&&!matched)return secureHeaders(NextResponse.next());
+  if(publicLoginPath&&!matched){
+    const loginCidrs=(process.env.ADMIN_ALLOWED_CIDRS||"").split(",").map(value=>value.trim()).filter(Boolean);
+    if(loginCidrs.length){
+      const loginIp=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
+      if(!loginIp||!ipAllowed(loginIp,loginCidrs))return secureHeaders(new NextResponse("Administrative login is not allowed from this subnet.",{status:403,headers:{"Cache-Control":"no-store"}}));
+    }
+    return secureHeaders(NextResponse.next());
+  }
   if(!matched){
     if(!identities.some((item)=>item.role==="admin"))return secureHeaders(new NextResponse("A strong ADMIN_USERNAME and ADMIN_PASSWORD are required, or sign in with a database user.",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}}));
     const authRetry=rateLimit(request,10,15*60*1000,"auth-fail");
