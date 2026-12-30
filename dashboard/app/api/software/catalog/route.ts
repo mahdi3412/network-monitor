@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { all, initDb, run } from "../../../../lib/db";
 import { isOutdatedVersion } from "../../../../lib/software-version";
 import { recordAdminAudit } from "../../../../lib/admin-audit";
