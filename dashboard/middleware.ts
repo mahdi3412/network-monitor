@@ -157,7 +157,7 @@ export async function middleware(request: NextRequest) {
 
   if (request.nextUrl.pathname.startsWith("/api/") && !["/api/heartbeat","/api/endpoint-inventory","/api/health"].includes(request.nextUrl.pathname)) {
     const isScan = request.nextUrl.pathname === "/api/network-scan";
-    const isLogin = request.nextUrl.pathname === "/api/auth/login";
+    const isLogin = request.nextUrl.pathname === "/api/auth/login" || request.nextUrl.pathname === "/api/auth/mfa/verify";
     const configuredLimit=Number(process.env.API_RATE_LIMIT_PER_MINUTE||120);
     const baseLimit=Number.isFinite(configuredLimit)?Math.max(30,Math.min(600,Math.floor(configuredLimit))):120;
     const limit = isLogin ? 10 : isScan ? 6 : baseLimit;
@@ -191,7 +191,7 @@ export async function middleware(request: NextRequest) {
     { role: "viewer", username: process.env.ADMIN_VIEWER_USERNAME || "", password: process.env.ADMIN_VIEWER_PASSWORD || "" }
   ].filter((item) => item.username && item.password.length >= 20 && !item.username.includes(":") && item.username !== "change-this-admin" && item.password !== "replace-with-a-long-random-password");
 
-  const publicLoginPath=request.nextUrl.pathname==="/login"||request.nextUrl.pathname==="/api/auth/login";
+  const publicLoginPath=request.nextUrl.pathname==="/login"||request.nextUrl.pathname==="/api/auth/login"||request.nextUrl.pathname==="/api/auth/mfa/verify";
   const sessionResult=await verifyAdminSession(readCookie(request,"nm_session"));
   if(sessionResult&&"unavailable" in sessionResult)return secureHeaders(new NextResponse("Shared session service is unavailable.",{status:503,headers:{"Retry-After":"30","Cache-Control":"no-store"}}));
   const session=sessionResult;
@@ -227,7 +227,7 @@ export async function middleware(request: NextRequest) {
   if (!["GET","HEAD","OPTIONS"].includes(request.method)) {
     const pathname=request.nextUrl.pathname;
     const operatorAllowed = pathname === "/api/network-scan" || pathname === "/api/network-events";
-    const selfServiceAllowed = pathname === "/api/auth/change-password" || pathname === "/api/auth/logout";
+    const selfServiceAllowed = pathname === "/api/auth/change-password" || pathname === "/api/auth/logout" || pathname === "/api/auth/mfa";
     if ((matched.role === "viewer" && !selfServiceAllowed) || (matched.role === "operator" && !operatorAllowed && !selfServiceAllowed)) {
       return secureHeaders(new NextResponse("Insufficient role for this operation.", { status: 403, headers: { "Cache-Control":"no-store" } }));
     }
