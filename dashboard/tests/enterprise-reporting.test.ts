@@ -36,7 +36,9 @@ test("management report API returns server-side summary and trend groups",async(
  assert.equal(typeof data.summary.totalDevices,"number");
  assert.ok(Array.isArray(data.deviceTypes));
  assert.ok(Array.isArray(data.popularSoftware));
- assert.ok(Array.isArray(data.trends.scans));
+ assert.ok(Array.isArray(data.trends.scans.daily));
+ assert.ok(Array.isArray(data.trends.scans.weekly));
+ assert.ok(Array.isArray(data.trends.scans.monthly));
 });
 
 test("administrative audit log persists actor action and source address",async()=>{
