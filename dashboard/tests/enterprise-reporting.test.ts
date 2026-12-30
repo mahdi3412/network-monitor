@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {inflateRawSync} from "node:zlib";
 import {createXlsx} from "../lib/xlsx";
-import {all,initDb} from "../lib/db";
+import {all,initDb,run} from "../lib/db";
 import {recordAdminAudit} from "../lib/admin-audit";
 import {GET as getReport} from "../app/api/reports/summary/route";
 
@@ -48,5 +48,5 @@ test("administrative audit log persists actor action and source address",async()
  assert.equal(rows[0].actor,"test-operator");
  assert.equal(rows[0].resource_id,"42");
  assert.equal(rows[0].source_ip,"192.0.2.10");
- await all("DELETE FROM admin_audit_log WHERE action=?",[marker]);
+ await run("DELETE FROM admin_audit_log WHERE action=?",[marker]);
 });
