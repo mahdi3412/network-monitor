@@ -65,6 +65,27 @@ export function transaction(statements: Array<{ sql: string; params?: any[] }>):
   }));
 }
 
+export function withTransaction<T>(operation:(tx:{all:<R=any>(sql:string,params?:any[])=>Promise<R[]>;run:(sql:string,params?:any[])=>Promise<void>;runWithId:(sql:string,params?:any[])=>Promise<number>})=>Promise<T>):Promise<T>{
+  return initDb().then(()=>enqueue(async()=>{
+    await rawRun("BEGIN IMMEDIATE");
+    try{
+      const result=await operation({
+        all:<R=any>(sql:string,params:any[]=[])=>rawAll<R>(sql,params),
+        run:(sql:string,params:any[]=[])=>rawRun(sql,params),
+        runWithId:(sql:string,params:any[]=[])=>{
+          try{return Promise.resolve(Number(db.prepare(sql).run(...normalizeParams(params)).lastInsertRowid));}
+          catch(error){return Promise.reject(error);}
+        }
+      });
+      await rawRun("COMMIT");
+      return result;
+    }catch(error){
+      await rawRun("ROLLBACK").catch(()=>undefined);
+      throw error;
+    }
+  }));
+}
+
 export function runWithId(sql: string, params: any[] = []): Promise<number> {
   return initDb().then(() => enqueue(() => {
     const result = db.prepare(sql).run(...normalizeParams(params));
@@ -335,6 +356,11 @@ export function initDb(): Promise<void> {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  const assetLifecycleColumns=await rawAll<any>("PRAGMA table_info(assets)");
+  if(!assetLifecycleColumns.some((column)=>column.name==="merged_into_asset_id"))await rawRun("ALTER TABLE assets ADD COLUMN merged_into_asset_id TEXT");
+  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_003_asset_merge_lifecycle",new Date().toISOString()]);
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_assets_merged_into ON assets(merged_into_asset_id)");
+
   await rawRun(`CREATE TABLE IF NOT EXISTS asset_agent_links (
     asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
     agent_id TEXT NOT NULL UNIQUE,
