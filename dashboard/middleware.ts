@@ -112,7 +112,7 @@ export function middleware(request: NextRequest) {
     }));
   }
 
-  const adminOnlyPath = ["/admin-audit","/api/admin-audit","/settings","/api/scan-settings","/alert-rules","/api/alert-rules"].some(path=>request.nextUrl.pathname===path||request.nextUrl.pathname.startsWith(path+"/"));
+  const adminOnlyPath = ["/admin-audit","/api/admin-audit","/settings","/api/scan-settings","/alert-rules","/api/alert-rules","/api/assets/identity"].some(path=>request.nextUrl.pathname===path||request.nextUrl.pathname.startsWith(path+"/"));
   if(adminOnlyPath&&matched.role!=="admin"){
     return secureHeaders(new NextResponse("Administrator role required for this resource.",{status:403,headers:{"Cache-Control":"no-store"}}));
   }
