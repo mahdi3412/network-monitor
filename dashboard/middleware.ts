@@ -154,7 +154,7 @@ export async function middleware(request: NextRequest) {
   if (!["GET","HEAD","OPTIONS"].includes(request.method)) {
     const pathname=request.nextUrl.pathname;
     const operatorAllowed = pathname === "/api/network-scan" || pathname === "/api/network-events";
-    const selfServiceAllowed = pathname === "/api/auth/change-password";
+    const selfServiceAllowed = pathname === "/api/auth/change-password" || pathname === "/api/auth/logout";
     if ((matched.role === "viewer" && !selfServiceAllowed) || (matched.role === "operator" && !operatorAllowed && !selfServiceAllowed)) {
       return secureHeaders(new NextResponse("Insufficient role for this operation.", { status: 403, headers: { "Cache-Control":"no-store" } }));
     }
