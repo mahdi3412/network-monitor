@@ -121,7 +121,9 @@ export function middleware(request: NextRequest) {
   }
 
   const allowedCidrs=(process.env.ADMIN_ALLOWED_CIDRS||"").split(",").map(value=>value.trim()).filter(Boolean);
-  if(allowedCidrs.length){
+  const internalToken=process.env.ADMIN_INTERNAL_API_TOKEN||"";
+  const trustedInternal=internalToken.length>=32&&request.headers.get("x-network-monitor-internal-token")===internalToken;
+  if(allowedCidrs.length&&!trustedInternal){
     const sourceIp=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
     if(!sourceIp||!ipAllowed(sourceIp,allowedCidrs)){
       return secureHeaders(new NextResponse("Administrative access is not allowed from this subnet.",{status:403,headers:{"Cache-Control":"no-store"}}));
