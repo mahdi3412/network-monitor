@@ -149,3 +149,34 @@ test("users marked for first-login password change are restricted to account sec
  assert.equal(logout.headers.get("x-middleware-next"),"1");
  delete process.env.ADMIN_SESSION_SECRET;
 });
+
+test("configured Upstash rate limit is shared and fails closed on backend errors",async()=>{
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";
+ process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ process.env.TRUST_PROXY_HEADERS="true";
+ const originalFetch=globalThis.fetch;
+ let count=0;
+ globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
+  assert.equal((init?.headers as Record<string,string>)?.Authorization,"Bearer test-token");
+  count++;
+  return new Response(JSON.stringify({result:[count<=2?1:0,45]}),{status:200,headers:{"Content-Type":"application/json"}});
+ }) as typeof fetch;
+ try{
+  const headers={"x-forwarded-for":"198.51.100.241"};
+  const first=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
+  const second=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
+  const third=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
+  assert.equal(first.headers.get("x-middleware-next"),"1");
+  assert.equal(second.headers.get("x-middleware-next"),"1");
+  assert.equal(third.status,429);
+  assert.equal(count,3);
+  globalThis.fetch=(async()=>new Response("backend down",{status:503})) as typeof fetch;
+  const unavailable=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
+  assert.equal(unavailable.status,503);
+ }finally{
+  globalThis.fetch=originalFetch;
+  delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.TRUST_PROXY_HEADERS;
+ }
+});
