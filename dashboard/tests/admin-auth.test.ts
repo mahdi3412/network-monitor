@@ -83,10 +83,11 @@ test("production HTTPS policy rejects plain HTTP unless a trusted proxy reports 
 });
 
 test("admin API requests are rate limited with Retry-After",()=>{
- process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;process.env.TRUST_PROXY_HEADERS="true";
  const ip="198.51.100.239";
  let last:ReturnType<typeof middleware>|null=null;
  for(let i=0;i<31;i++)last=middleware(new NextRequest("http://localhost:3000/api/software",{headers:{"x-real-ip":ip}}));
  assert.equal(last?.status,429);
  assert.ok(Number(last?.headers.get("Retry-After"))>=1);
+ delete process.env.TRUST_PROXY_HEADERS;
 });
