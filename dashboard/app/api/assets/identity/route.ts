@@ -49,7 +49,7 @@ export async function POST(request:Request){
         await tx.run("INSERT INTO admin_audit_log(actor,action,resource_type,resource_id,details_json,source_ip,created_at) VALUES(?,?,?,?,?,?,?)",[actor,"asset_merge","asset",targetAssetId,JSON.stringify({sourceAssetId,targetAssetId,historyId,reason}),sourceIp,now]);
         return {ok:true,historyId,sourceAssetId,targetAssetId,movedIdentifiers:movedIdentifierIds.length,movedObservations:movedObservationIds.length,movedAgents:movedAgentIds.length};
       });
-      return result.error?response({ok:false,error:result.error},result.status):response(result);
+      return "error" in result?response({ok:false,error:result.error},result.status):response(result);
     }
 
     if(action==="unmerge"){
