@@ -14,6 +14,11 @@ export default function AssetDetailPage(){
   const [actionMessage,setActionMessage]=useState("");
   const [actionError,setActionError]=useState("");
   const [actionBusy,setActionBusy]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    fetch("/api/assets/"+encodeURIComponent(assetId),{cache:"no-store"}).then(async response=>{
+      const body=await response.json();if(!response.ok)throw new Error(body.error||"خطا در دریافت اطلاعات");
+      if(active)setData(body);
     }).catch(e=>{if(active)setError(e instanceof Error?e.message:"خطای نامشخص");}).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[assetId]);
