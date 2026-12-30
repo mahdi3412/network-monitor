@@ -67,7 +67,7 @@ TRUST_PROXY_HEADERS=true
 ## Backup و Restore
 
 - در Windows، `deploy/install-server.ps1` یک Scheduled Task برای بکاپ روزانه ایجاد می‌کند.
-- برای محیط‌های غیر Windows، می‌توان با `BACKUP_ENABLED=true` زمان‌بند داخلی را فعال کرد؛ مسیر بکاپ را روی volume مستقل و پایدار قرار دهید.
+- برای محیط‌های غیر Windows، دستور `npm run backup` را با cron یا Task Scheduler سیستم‌عامل روزانه اجرا کنید؛ مسیر بکاپ را روی volume مستقل و پایدار قرار دهید.
 - `BACKUP_DIR` و `BACKUP_KEEP` مسیر و تعداد نسخه‌های نگهداری‌شده را کنترل می‌کنند.
 - اسکریپت پس از ساخت با `VACUUM INTO`، `PRAGMA integrity_check` را روی فایل جدید اجرا می‌کند و تنها پس از تأیید، نسخه‌های قدیمی‌تر را prune می‌کند.
 - تست CI بازیابی فایل بکاپ و `integrity_check=ok` را بررسی می‌کند. این تست، آزمون بازیابی نسخه پشتیبان واقعی سازمان نیست.
