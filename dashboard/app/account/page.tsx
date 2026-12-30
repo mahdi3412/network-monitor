@@ -1,11 +1,10 @@
 "use client";
 
-import { useState,type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect,useState,type FormEvent } from "react";
 
 export default function AccountPage(){
-  const params=useSearchParams();
-  const required=params.get("changePassword")==="1";
+  const [required,setRequired]=useState(false);
+  useEffect(()=>{setRequired(new URLSearchParams(window.location.search).get("changePassword")==="1");},[]);
   const [currentPassword,setCurrentPassword]=useState("");
   const [newPassword,setNewPassword]=useState("");
   const [repeatPassword,setRepeatPassword]=useState("");
