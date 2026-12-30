@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server.js";
 import { all,initDb,run } from "../../../../lib/db";
 import { recordAdminAudit } from "../../../../lib/admin-audit";
+import { revokeAdminSessions } from "../../../../lib/admin-users";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -22,6 +23,8 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
     if(!["admin","operator","viewer"].includes(role))return json({error:"نقش معتبر نیست."},400);
     if(!displayName||displayName.length>120)return json({error:"نام نمایشی نامعتبر است."},400);
     if(user.username.toLowerCase()===actor.toLowerCase()&&(!isActive||role!=="admin"))return json({error:"نمی‌توانید حساب مدیر فعلی را غیرفعال یا تنزل نقش دهید."},409);
+    const securityChanged=role!==user.role||isActive!==Boolean(user.is_active);
+    if(securityChanged){try{await revokeAdminSessions(user.username);}catch(error){console.error("admin session revocation unavailable",error);return json({error:"سرویس ابطال نشست در دسترس نیست؛ تغییر امنیتی انجام نشد."},503);}}
     await run("UPDATE admin_users SET role=?,is_active=?,display_name=?,updated_at=? WHERE id=?",[role,isActive?1:0,displayName,new Date().toISOString(),id]);
     await recordAdminAudit({actor,action:"admin_user_update",resourceType:"admin_user",resourceId:String(id),details:{role,isActive,displayName}});
     return json({ok:true});

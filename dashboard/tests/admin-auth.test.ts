@@ -126,17 +126,36 @@ test("failed Basic Auth attempts are limited independently from normal API traff
 test("database user signed session authenticates without bootstrap Basic Auth",async()=>{
  delete process.env.ADMIN_USERNAME;delete process.env.ADMIN_PASSWORD;
  process.env.ADMIN_SESSION_SECRET="test-session-secret-with-more-than-32-characters";
- const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET});
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
+   const command=JSON.parse(String(init?.body||"[]"));
+   return new Response(JSON.stringify({result:command[0]==="GET"?0:[1,60]}),{status:200});
+  }) as typeof fetch;
+ const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET,sessionVersion:0});
  const response=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+token}}));
  assert.equal(response.headers.get("x-middleware-next"),"1");
  assert.equal(response.headers.get("x-middleware-request-x-network-monitor-user"),"db-operator");
  assert.equal(response.headers.get("x-middleware-request-x-network-monitor-role"),"operator");
+ globalThis.fetch=originalFetch;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;
  delete process.env.ADMIN_SESSION_SECRET;
 });
 
+test("database sessions fail closed when shared session revocation service is unavailable",async()=>{
+ process.env.ADMIN_SESSION_SECRET="revocation-fail-closed-secret-more-than-32";
+ const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET,sessionVersion:0});
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async()=>new Response("offline",{status:503})) as typeof fetch;
+ try{const response=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+token}}));assert.equal(response.status,503);}
+ finally{globalThis.fetch=originalFetch;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;delete process.env.ADMIN_SESSION_SECRET;}
+});
 
 test("users marked for first-login password change are restricted to account security",async()=>{
  process.env.ADMIN_SESSION_SECRET="first-login-session-secret-with-more-than-32-characters";
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
+  const command=JSON.parse(String(init?.body||"[]"));
+  return new Response(JSON.stringify({result:command[0]==="GET"?0:[1,60]}),{status:200});
+ }) as typeof fetch;
  const token=createAdminSessionToken({username:"new-db-user",role:"viewer",secret:process.env.ADMIN_SESSION_SECRET,mustChangePassword:true});
  const page=await middleware(new NextRequest("http://localhost:3000/clients",{headers:{cookie:"nm_session="+token}}));
  assert.equal(page.status,307);
@@ -147,7 +166,7 @@ test("users marked for first-login password change are restricted to account sec
  assert.equal(change.headers.get("x-middleware-next"),"1");
  const logout=await middleware(new NextRequest("http://localhost:3000/api/auth/logout",{method:"POST",headers:{cookie:"nm_session="+token}}));
  assert.equal(logout.headers.get("x-middleware-next"),"1");
- delete process.env.ADMIN_SESSION_SECRET;
+ globalThis.fetch=originalFetch;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;delete process.env.ADMIN_SESSION_SECRET;
 });
 
 test("configured Upstash rate limit is shared and fails closed on backend errors",async()=>{
