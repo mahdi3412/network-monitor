@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server.js";
 import {all,initDb,run,withTransaction} from "../../../../../lib/db";
 import {createAdminSessionToken,getAdminSessionVersion,type AdminRole} from "../../../../../lib/admin-users";
-import {consumeRecoveryCode,decryptMfaSecret,verifyMfaChallengeToken,verifyTotpCode} from "../../../../../lib/admin-mfa";
+import {consumeMfaChallenge,consumeRecoveryCode,decryptMfaSecret,verifyMfaChallengeToken,verifyTotpCode} from "../../../../../lib/admin-mfa";
 import {recordAdminAudit} from "../../../../../lib/admin-audit";
 
 export const runtime="nodejs";
@@ -10,7 +10,10 @@ function cookie(request:Request,name:string){for(const part of (request.headers.
 export async function POST(request:Request){
  try{
   await initDb();const secret=process.env.ADMIN_SESSION_SECRET||"";if(secret.length<32)return NextResponse.json({error:"سرویس نشست پیکربندی نشده است."},{status:503});
-  const challenge=verifyMfaChallengeToken(cookie(request,"nm_mfa_challenge"),secret);if(!challenge)return NextResponse.json({error:"درخواست MFA منقضی یا نامعتبر است؛ دوباره وارد شوید."},{status:401,headers:{"Cache-Control":"no-store"}});
+  const challengeToken=cookie(request,"nm_mfa_challenge");
+  const challenge=verifyMfaChallengeToken(challengeToken,secret);if(!challenge)return NextResponse.json({error:"درخواست MFA منقضی یا نامعتبر است؛ دوباره وارد شوید."},{status:401,headers:{"Cache-Control":"no-store"}});
+  let challengeConsumed=false;try{challengeConsumed=await consumeMfaChallenge(challengeToken);}catch{return NextResponse.json({error:"سرویس تأیید دومرحله‌ای در دسترس نیست."},{status:503,headers:{"Cache-Control":"no-store"}});}
+  if(!challengeConsumed)return NextResponse.json({error:"درخواست MFA قبلاً استفاده شده یا منقضی است؛ دوباره وارد شوید."},{status:401,headers:{"Cache-Control":"no-store"}});
   const body=await request.json();const code=String(body?.code||"").trim();
   const rows=await all<any>("SELECT id,username,role,is_active,must_change_password,mfa_enabled,mfa_secret_encrypted,mfa_recovery_codes_hash FROM admin_users WHERE username=? COLLATE NOCASE LIMIT 1",[challenge]);
   const user=rows[0];if(!user||!user.is_active||!user.mfa_enabled||!user.mfa_secret_encrypted)return NextResponse.json({error:"حساب یا تنظیمات MFA معتبر نیست."},{status:401});
