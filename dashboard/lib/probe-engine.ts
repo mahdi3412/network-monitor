@@ -3,6 +3,7 @@ import { Resolver } from "node:dns/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { all, initDb, run, runWithId } from "./db";
+import { withDistributedAlertLock } from "./alert-engine";
 
 const execFileAsync=promisify(execFile);
 type Target={id:number;name:string;kind:"tcp"|"icmp"|"dns";host:string;port:number|null;query_name:string|null;interval_seconds:number;timeout_ms:number};
