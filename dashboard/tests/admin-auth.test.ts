@@ -97,6 +97,7 @@ test("administrator subnet allow-list is enforced only with trusted proxy client
  process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
  process.env.TRUST_PROXY_HEADERS="true";process.env.REQUIRE_HTTPS="false";process.env.ADMIN_ALLOWED_CIDRS="192.0.2.0/24,198.51.100.8/32";
  const allowed=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"192.0.2.55"}}));
+ assert.equal(allowed.status,200,`allowed subnet request returned ${allowed.status}`);
  assert.equal(allowed.headers.get("x-middleware-next"),"1");
  const denied=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"203.0.113.7"}}));
  assert.equal(denied.status,403);
