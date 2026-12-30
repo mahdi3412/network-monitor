@@ -148,6 +148,8 @@ test("database sessions fail closed when shared session revocation service is un
 
 test("users marked for first-login password change are restricted to account security",async()=>{
  process.env.ADMIN_SESSION_SECRET="first-login-session-secret-with-more-than-32-characters";
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async()=>new Response(JSON.stringify({result:0}),{status:200})) as typeof fetch;
  const token=createAdminSessionToken({username:"new-db-user",role:"viewer",secret:process.env.ADMIN_SESSION_SECRET,mustChangePassword:true});
  const page=await middleware(new NextRequest("http://localhost:3000/clients",{headers:{cookie:"nm_session="+token}}));
  assert.equal(page.status,307);
@@ -158,7 +160,7 @@ test("users marked for first-login password change are restricted to account sec
  assert.equal(change.headers.get("x-middleware-next"),"1");
  const logout=await middleware(new NextRequest("http://localhost:3000/api/auth/logout",{method:"POST",headers:{cookie:"nm_session="+token}}));
  assert.equal(logout.headers.get("x-middleware-next"),"1");
- delete process.env.ADMIN_SESSION_SECRET;
+ globalThis.fetch=originalFetch;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;delete process.env.ADMIN_SESSION_SECRET;
 });
 
 test("configured Upstash rate limit is shared and fails closed on backend errors",async()=>{
