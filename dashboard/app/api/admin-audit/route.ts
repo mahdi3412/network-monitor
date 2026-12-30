@@ -8,8 +8,8 @@ export async function GET(request:Request){
  try{
   await initDb();
   const p=new URL(request.url).searchParams;
-  const actor=request.headers.get("x-network-monitor-user")||"admin";
-  await recordAdminAudit({actor,action:"admin_audit_view",resourceType:"admin_audit",details:{actorFilter:(p.get("actor")||"").slice(0,128),actionFilter:(p.get("action")||"").slice(0,120),since:(p.get("since")||"").slice(0,10)}});
+  const auditActor=request.headers.get("x-network-monitor-user")||"admin";
+  await recordAdminAudit({actor:auditActor,action:"admin_audit_view",resourceType:"admin_audit",details:{actorFilter:(p.get("actor")||"").slice(0,128),actionFilter:(p.get("action")||"").slice(0,120),since:(p.get("since")||"").slice(0,10)}});
   const limit=Math.max(1,Math.min(200,Math.floor(Number(p.get("limit")||100)||100)));
   const actor=(p.get("actor")||"").trim().slice(0,128);
   const action=(p.get("action")||"").trim().slice(0,120);
