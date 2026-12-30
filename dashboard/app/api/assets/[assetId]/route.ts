@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET(_: Request,{params}:{params:Promise<{assetId:string}>}) {
+export async function GET(request: Request,{params}:{params:Promise<{assetId:string}>}) {
   try {
     const {assetId}=await params;
     await initDb();
@@ -17,7 +17,7 @@ export async function GET(_: Request,{params}:{params:Promise<{assetId:string}>}
       all<any>("SELECT id,source_type,source_ref,observed_at,evidence_json,confidence,resolution_status FROM asset_observations WHERE asset_id=? ORDER BY observed_at DESC,id DESC LIMIT 200",[assetId]),
       all<any>("SELECT id,source_asset_id,target_asset_id,action,actor,reason,evidence_json,created_at FROM asset_merge_history WHERE source_asset_id=? OR target_asset_id=? ORDER BY created_at DESC LIMIT 100",[assetId,assetId])
     ]);
-    return NextResponse.json({asset:rows[0],identifiers,agents,observations,mergeHistory},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({asset:rows[0],identifiers,agents,observations,mergeHistory,canManageIdentity:request.headers.get("x-network-monitor-role")==="admin"},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     console.error("canonical asset detail failed",error);
     return NextResponse.json({error:"جزئیات دارایی قابل دریافت نیست."},{status:500});

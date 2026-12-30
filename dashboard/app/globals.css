@@ -522,3 +522,13 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .asset-pagination button:disabled{opacity:.4;cursor:not-allowed}
 .asset-pagination button:not(:disabled):hover{border-color:var(--accent)}
 @media(max-width:700px){.asset-pagination{align-items:flex-start;flex-direction:column}.asset-total{display:none}}
+
+
+/* Audited canonical identity operations */
+.asset-merge-form{display:grid;grid-template-columns:repeat(2,minmax(180px,1fr)) auto;gap:10px;align-items:end}
+.asset-merge-form label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.asset-merge-form input{width:100%;min-height:39px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)}
+.asset-merge-form button{min-height:39px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:var(--brand);color:white}
+.asset-merge-form button:disabled{opacity:.45;cursor:not-allowed}
+.success-message{margin:8px 0;color:#3DBB8A;font-size:13px}
+@media(max-width:850px){.asset-merge-form{grid-template-columns:1fr}}
