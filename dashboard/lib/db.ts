@@ -295,6 +295,20 @@ export function initDb(): Promise<void> {
     details_json TEXT,
     created_at TEXT NOT NULL
   )`);
+  await rawRun(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    source_ip TEXT,
+    created_at TEXT NOT NULL
+  )`);
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_log(created_at DESC,id DESC)");
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_log(actor,created_at DESC)");
+  await rawRun("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_001_admin_audit_log",new Date().toISOString()]);
   await rawRun(`CREATE TABLE IF NOT EXISTS alert_rule_states (
     rule_id INTEGER NOT NULL,
     agent_id TEXT NOT NULL,
