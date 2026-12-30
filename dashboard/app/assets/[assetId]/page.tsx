@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect,useState } from "react";
+import { useEffect,useState,type FormEvent } from "react";
 import { useParams } from "next/navigation";
 
 export default function AssetDetailPage(){
@@ -9,28 +9,23 @@ export default function AssetDetailPage(){
   const [data,setData]=useState<any>(null);
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(true);
-  useEffect(()=>{
-    let active=true;
-    fetch("/api/assets/"+encodeURIComponent(assetId),{cache:"no-store"}).then(async response=>{
-      const body=await response.json();if(!response.ok)throw new Error(body.error||"خطا در دریافت اطلاعات");
-      if(active)setData(body);
+  const [mergeTarget,setMergeTarget]=useState("");
+  const [mergeReason,setMergeReason]=useState("");
+  const [actionMessage,setActionMessage]=useState("");
+  const [actionError,setActionError]=useState("");
+  const [actionBusy,setActionBusy]=useState(false);
     }).catch(e=>{if(active)setError(e instanceof Error?e.message:"خطای نامشخص");}).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[assetId]);
   if(loading)return <main className="page-shell"><div className="empty-state">در حال بارگذاری جزئیات دارایی…</div></main>;
   if(error||!data)return <main className="page-shell"><p className="range-message">{error||"دارایی پیدا نشد."}</p><a className="link-button" href="/assets">بازگشت به دفتر دارایی‌ها</a></main>;
   const a=data.asset;
-  const [mergeTarget,setMergeTarget]=useState("");
-  const [mergeReason,setMergeReason]=useState("");
-  const [actionMessage,setActionMessage]=useState("");
-  const [actionError,setActionError]=useState("");
-  const [actionBusy,setActionBusy]=useState(false);
   const refresh=async()=>{
     const response=await fetch("/api/assets/"+encodeURIComponent(assetId),{cache:"no-store"});
     const body=await response.json();if(!response.ok)throw new Error(body.error||"بروزرسانی جزئیات ناموفق بود.");
     setData(body);
   };
-  const submitMerge=async(e:React.FormEvent)=>{
+  const submitMerge=async(e:FormEvent)=>{
     e.preventDefault();setActionBusy(true);setActionError("");setActionMessage("");
     try{
       const response=await fetch("/api/assets/identity",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"merge",sourceAssetId:assetId,targetAssetId:mergeTarget,reason:mergeReason})});
