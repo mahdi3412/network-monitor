@@ -14,7 +14,7 @@ export default function LoginPage(){
     try{
       const response=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"ورود ناموفق بود.");
-      router.replace(data.user?.mustChangePassword?"/admin-users?password-reset-required=1":"/");
+      router.replace(data.user?.mustChangePassword?"/account?changePassword=1":"/");
       router.refresh();
     }catch(e){setError(e instanceof Error?e.message:"ورود ناموفق بود.");}
     finally{setBusy(false);}
