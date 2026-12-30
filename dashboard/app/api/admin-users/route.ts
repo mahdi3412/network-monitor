@@ -18,6 +18,7 @@ export async function GET(){
 export async function POST(request:Request){
   try{
     await initDb();
+    if((process.env.ADMIN_SESSION_SECRET||"").length<32)return json({error:"ابتدا ADMIN_SESSION_SECRET با حداقل ۳۲ نویسه را در محیط سرور تنظیم کنید."},503);
     const body=await request.json();
     const username=String(body?.username||"").trim();
     const displayName=String(body?.displayName||username).trim();
