@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { all, initDb } from "../../../lib/db";
 import { heartbeatIntervalSeconds, statusCutoffs } from "../../../lib/heartbeat-config";
 
@@ -9,6 +10,22 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const isTrue = (value: string | undefined) => ["1", "true", "yes", "on"].includes(String(value || "").toLowerCase());
+
+let previousCpu:{idle:number;total:number}|null=null;
+function serverResources(dataDir:string){
+ const cpus=os.cpus();
+ const idle=cpus.reduce((sum,cpu)=>sum+cpu.times.idle,0);
+ const total=cpus.reduce((sum,cpu)=>sum+cpu.times.user+cpu.times.nice+cpu.times.sys+cpu.times.idle+cpu.times.irq,0);
+ let cpuPercent:number|null=null;
+ if(previousCpu){const idleDelta=idle-previousCpu.idle,totalDelta=total-previousCpu.total;if(totalDelta>0)cpuPercent=Number(Math.max(0,Math.min(100,(1-idleDelta/totalDelta)*100)).toFixed(1));}
+ previousCpu={idle,total};
+ const memoryTotal=os.totalmem(),memoryFree=os.freemem();
+ let disk:{totalBytes:number;freeBytes:number;freePercent:number}|null=null;
+ try{const stats=fs.statfsSync(dataDir);const totalBytes=Number(stats.blocks)*Number(stats.bsize),freeBytes=Number(stats.bavail)*Number(stats.bsize);disk={totalBytes,freeBytes,freePercent:totalBytes?Number((freeBytes/totalBytes*100).toFixed(1)):0};}catch{}
+ const processMemory=process.memoryUsage();
+ return {cpuPercent,loadAverage:os.loadavg(),memory:{totalBytes:memoryTotal,freeBytes:memoryFree,usedPercent:Number(((memoryTotal-memoryFree)/memoryTotal*100).toFixed(1))},process:{rssBytes:processMemory.rss,heapUsedBytes:processMemory.heapUsed,heapTotalBytes:processMemory.heapTotal},disk};
+}
+
 
 function fileSize(file: string) {
   try {
@@ -81,6 +98,10 @@ export async function GET() {
     if (softwareStale > 0) warnings.push(`${softwareStale} کلاینت آنلاین موجودی نرم‌افزار تازه ندارند`);
 
     const dbFile = path.join(process.cwd(), "data", "network-monitor.db");
+    const server = serverResources(path.dirname(dbFile));
+    if(server.memory.usedPercent>=90)warnings.push("مصرف RAM سرور از ۹۰٪ بیشتر است");
+    if(server.disk && server.disk.freePercent<10)warnings.push("فضای آزاد دیسک سرور کمتر از ۱۰٪ است");
+    if(server.cpuPercent!==null && server.cpuPercent>=90)warnings.push("مصرف CPU سرور از ۹۰٪ بیشتر است");
 
     return NextResponse.json(
       {
@@ -102,6 +123,7 @@ export async function GET() {
           softwareStale,
           softwareLastSync: inventory?.software_last_sync || null
         },
+        server,
         databaseBytes: fileSize(dbFile) + fileSize(dbFile + "-wal")
       },
       { headers: { "Cache-Control": "no-store" } }

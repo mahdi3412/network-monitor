@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { all, initDb } from "../../../lib/db";
 import { transitionNetworkEvent, type NetworkEventAction } from "../../../lib/network-event-actions";
+import { recordAdminAudit } from "../../../lib/admin-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,10 +52,12 @@ export async function POST(request: Request) {
     const result = await transitionNetworkEvent({
       id:Number(body?.id),
       action:action as NetworkEventAction,
-      actor:process.env.ADMIN_USERNAME||"admin",
+      actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",
       minutes:body?.minutes
     });
     if(!result.ok)return json({ok:false,error:result.error},result.status);
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"network_event_"+action,resourceType:"network_event",resourceId:String(body?.id||""),details:{newStatus:result.newStatus},sourceIp:request.headers.get("x-real-ip")});
+
     return json({ok:true,changed:true,status:result.newStatus});
   } catch {
     return json({ ok: false, error: "ثبت وضعیت رخداد ناموفق بود." }, 500);

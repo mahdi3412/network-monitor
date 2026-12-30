@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { all, initDb } from "../../../lib/db";
 import { cancelServerScan, planServerScan, scanServerHost, scanServerNetworks, serverScanStatus } from "../../../lib/server-discovery";
+import { recordAdminAudit } from "../../../lib/admin-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ export async function POST(request: Request) {
     if (!ip && !subnet && scope !== "all") return NextResponse.json({ ok: false, error: "برای اسکن کامل شبکه، scope=all را صریحاً ارسال کنید." }, { status: 400 });
     if (scope && scope !== "all") return NextResponse.json({ ok: false, error: "محدوده اسکن نامعتبر است." }, { status: 400 });
     const result = ip ? await scanServerHost(ip) : await scanServerNetworks(subnet ? { subnet } : {});
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"network_scan_started",resourceType:"network_scan",resourceId:String((result as any)?.runId||""),details:{ip:ip||null,subnet:subnet||null,scope:scope||null},sourceIp:request.headers.get("x-real-ip")});
+
     return NextResponse.json({ ok: true, ...result, ...serverScanStatus() }, {
       headers: { "Cache-Control": "no-store" }
     });
@@ -47,8 +50,9 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request:Request) {
   const accepted = cancelServerScan();
+  if(accepted) await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||process.env.ADMIN_USERNAME||"admin",action:"network_scan_cancel_requested",resourceType:"network_scan",sourceIp:request.headers.get("x-real-ip")});
   return NextResponse.json({
     ok: accepted,
     requested: accepted,

@@ -1,155 +1,59 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback,useEffect,useMemo,useState } from "react";
 
-type Host = {
-  agent_id: string; ip: string; hostname: string | null; mac: string | null;
-  subnet: string | null; device_type: string | null; status: string;
-  last_seen: string; services: string | string[] | null;
+type Group={name:string;value:number};
+type Report={
+ generatedAt:string;periodDays:number;
+ summary:{totalDevices:number;onlineDevices:number;offlineDevices:number;unmanagedDevices:number;openEvents:number;criticalEvents:number;assetChanges:number;serviceChecks:number;serviceAvailabilityPercent:number|null;averageLatencyMs:number|null;sampledAgents:number;averageCpuPercent:number|null;highCpuAgents:number;lowDiskAgents:number;diskWarningAgents:number};
+ deviceTypes:Group[];operatingSystems:Group[];
+ hardwareModels:Array<{name:string;model:string;value:number}>;
+ popularSoftware:Array<{name:string;endpoints:number;installs:number}>;
+ outdatedSoftware:Array<{name:string;version:string;latest_version:string;endpoints:number}>;
+ trends:{scans:{daily:Array<{day:string;scans:number;discovered:number;successful:number}>;weekly:Array<{day:string;scans:number;discovered:number;successful:number}>;monthly:Array<{day:string;scans:number;discovered:number;successful:number}>};serviceAvailability:{daily:Array<{day:string;checks:number;successful:number}>;weekly:Array<{day:string;checks:number;successful:number}>;monthly:Array<{day:string;checks:number;successful:number}>}};
 };
-type Event = {
-  id: number; event_type: string; severity: string; title: string;
-  description: string | null; ip: string | null; created_at: string;
-  acknowledged_at: string | null;
-};
-type ScanRun = {
-  id: number; started_at: string; finished_at: string | null; status: string;
-  scanned_ranges: number; discovered_hosts: number; skipped_ranges: number;
-};
-
-function csvCell(value: unknown) {
-  let text = String(value ?? "");
-  if (/^\s*[=+\-@]/.test(text)) text = "'" + text;
-  return '"' + text.replace(/"/g, '""') + '"';
+const number=(v:number)=>Number(v||0).toLocaleString("fa-IR");
+const date=(v:string)=>{const d=new Date(v);return Number.isNaN(d.getTime())?"—":d.toLocaleDateString("fa-IR");};
+function BarList({items}:{items:Array<{name:string;value:number}>}){
+ const max=Math.max(1,...items.map(x=>x.value));
+ return <div className="report-bars">{items.length?items.map((item,i)=><div className="report-bar-row" key={item.name+i}><div className="report-bar-label"><span title={item.name}>{item.name}</span><b>{number(item.value)}</b></div><div className="report-bar-track"><span style={{width:`${Math.max(2,item.value/max*100)}%`}}/></div></div>):<div className="empty-state">داده‌ای برای این بازه وجود ندارد.</div>}</div>;
 }
-
-function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
-  const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
-
-function dateLabel(value?: string | null) {
-  const date = value ? new Date(value) : null;
-  return date && Number.isFinite(date.getTime()) ? date.toLocaleString("fa-IR") : "—";
-}
-
-export default function ReportsPage() {
-  const [hosts, setHosts] = useState<Host[]>([]);
-  const [events, setEvents] = useState<Event[]>([]);
-  const [runs, setRuns] = useState<ScanRun[]>([]);
-  const [openEventCount, setOpenEventCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      const [hostResponse, eventResponse, scanResponse] = await Promise.all([
-        fetch("/api/network-hosts", { cache: "no-store" }),
-        fetch("/api/network-events?limit=200", { cache: "no-store" }),
-        fetch("/api/network-scan", { cache: "no-store" })
-      ]);
-      if (!hostResponse.ok || !eventResponse.ok || !scanResponse.ok) throw new Error("report source failed");
-      const [hostData, eventData, scanData] = await Promise.all([
-        hostResponse.json(), eventResponse.json(), scanResponse.json()
-      ]);
-      setHosts(Array.isArray(hostData) ? hostData : []);
-      setEvents(Array.isArray(eventData.events) ? eventData.events : []);
-      setOpenEventCount(Number(eventData.open || 0));
-      setRuns(Array.isArray(scanData.recentRuns) ? scanData.recentRuns : []);
-      setError("");
-    } catch {
-      setError("دریافت داده‌های گزارش ناموفق بود. دسترسی API و وضعیت سرور را بررسی کنید.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  const servicesCount = useMemo(() => hosts.reduce((sum, host) => {
-    if (Array.isArray(host.services)) return sum + host.services.length;
-    if (typeof host.services === "string") {
-      try { const parsed = JSON.parse(host.services); return sum + (Array.isArray(parsed) ? parsed.length : 0); } catch { return sum; }
-    }
-    return sum;
-  }, 0), [hosts]);
-
-  const online = hosts.filter((host) => host.status === "online").length;
-  const openEvents = openEventCount;
-  const lastRun = runs[0];
-
-  function exportHosts() {
-    downloadCsv("network-devices.csv",
-      ["IP", "Hostname", "MAC", "Subnet", "Device type", "Status", "Last seen", "Services"],
-      hosts.map((host) => {
-        let services = host.services;
-        if (typeof services === "string") { try { services = JSON.parse(services); } catch {} }
-        return [host.ip, host.hostname, host.mac, host.subnet, host.device_type, host.status, host.last_seen, Array.isArray(services) ? services.join("; ") : services];
-      })
-    );
-  }
-
-  function exportEvents() {
-    downloadCsv("network-events.csv",
-      ["ID", "Type", "Severity", "Title", "Description", "IP", "Created at", "Acknowledged at"],
-      events.map((event) => [event.id, event.event_type, event.severity, event.title, event.description, event.ip, event.created_at, event.acknowledged_at])
-    );
-  }
-
-  return (
-    <main className="page-shell reports-page">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">NETWORK OPERATIONS REPORTS</div>
-          <h1>گزارش‌ها</h1>
-          <p className="muted">گزارش‌های عملیاتی بر پایه اطلاعات واقعی موجودی شبکه، رخدادها و تاریخچه اسکن.</p>
-        </div>
-        <button className="refresh" onClick={() => { setLoading(true); void load(); }}>به‌روزرسانی</button>
-      </div>
-
-      {error && <p className="range-message">{error}</p>}
-      {loading ? <div className="empty-state">در حال آماده‌سازی گزارش‌ها…</div> : (
-        <>
-          <div className="reports-summary">
-            <div className="card"><span className="muted">دستگاه‌های کشف‌شده</span><strong>{hosts.length.toLocaleString("fa-IR")}</strong></div>
-            <div className="card"><span className="muted">دستگاه‌های آنلاین</span><strong>{online.toLocaleString("fa-IR")}</strong></div>
-            <div className="card"><span className="muted">سرویس‌های ثبت‌شده</span><strong>{servicesCount.toLocaleString("fa-IR")}</strong></div>
-            <div className="card"><span className="muted">رخدادهای باز</span><strong>{openEvents.toLocaleString("fa-IR")}</strong></div>
-          </div>
-
-          <section className="report-card">
-            <div className="report-heading"><div><h2>گزارش موجودی شبکه</h2><p className="muted">خروجی CSV از دستگاه‌ها و سرویس‌های ثبت‌شده در پایگاه داده.</p></div><button className="refresh" onClick={exportHosts} disabled={!hosts.length}>خروجی CSV دستگاه‌ها</button></div>
-            <div className="report-meta"><span>تعداد دستگاه‌ها: {hosts.length.toLocaleString("fa-IR")}</span><span>سرویس‌ها: {servicesCount.toLocaleString("fa-IR")}</span></div>
-          </section>
-
-          <section className="report-card">
-            <div className="report-heading"><div><h2>گزارش رخدادها</h2><p className="muted">خروجی رخدادهای ثبت‌شده، شامل وضعیت تأیید و زمان وقوع.</p></div><button className="refresh" onClick={exportEvents} disabled={!events.length}>خروجی CSV رخدادها</button></div>
-            <div className="report-meta"><span>رخدادهای بارگذاری‌شده: {events.length.toLocaleString("fa-IR")}</span><span>رخدادهای باز: {openEvents.toLocaleString("fa-IR")}</span></div>
-          </section>
-
-          <section className="report-card">
-            <div className="report-heading"><div><h2>تاریخچه اسکن شبکه</h2><p className="muted">آخرین اسکن‌های ثبت‌شده در SQLite.</p></div><span className="report-count">{runs.length.toLocaleString("fa-IR")} اسکن اخیر</span></div>
-            {lastRun && <div className="report-latest">آخرین اسکن: {lastRun.status === "success" ? "موفق" : lastRun.status === "partial" ? "ناقص" : lastRun.status === "running" ? "در حال اجرا" : "خطا"} · {lastRun.discovered_hosts} دستگاه کشف‌شده · {dateLabel(lastRun.started_at)}</div>}
-            {runs.length ? <div className="table-wrap"><table className="table">
-              <thead><tr><th>شروع</th><th>وضعیت</th><th>Subnetها</th><th>دستگاه کشف‌شده</th><th>رنج حذف‌شده</th><th>پایان</th></tr></thead>
-              <tbody>{runs.map((run) => <tr key={run.id}>
-                <td>{dateLabel(run.started_at)}</td>
-                <td>{run.status === "success" ? "موفق" : run.status === "partial" ? "ناقص" : run.status === "running" ? "در حال اجرا" : run.status === "cancelled" ? "لغوشده" : "خطا"}</td>
-                <td>{run.scanned_ranges}</td><td>{run.discovered_hosts}</td><td>{run.skipped_ranges}</td><td>{dateLabel(run.finished_at)}</td>
-              </tr>)}</tbody>
-            </table></div> : <div className="empty-state">هنوز اجرای اسکن ثبت نشده است.</div>}
-          </section>
-          <p className="settings-help">گزارش‌ها فقط داده‌های موجود را صادر می‌کنند. برای خروجی کامل‌تر، ابتدا محدوده‌های شبکه را تعریف و اسکن را اجرا کنید. فایل CSV با UTF-8 و BOM برای سازگاری بهتر با Excel تولید می‌شود.</p>
-        </>
-      )}
-    </main>
-  );
+export default function ReportsPage(){
+ const [report,setReport]=useState<Report|null>(null);
+ const [days,setDays]=useState(30);
+ const [granularity,setGranularity]=useState<"daily"|"weekly"|"monthly">("daily");
+ const [loading,setLoading]=useState(true);
+ const [error,setError]=useState("");
+ const load=useCallback(async()=>{
+  setLoading(true);setError("");
+  try{const response=await fetch(`/api/reports/summary?days=${days}`,{cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"report failed");setReport(data);}
+  catch{setError("تهیه گزارش مدیریتی ناموفق بود. دسترسی API و وضعیت پایگاه داده را بررسی کنید.");}
+  finally{setLoading(false);}
+ },[days]);
+ useEffect(()=>{void load();},[load]);
+ const scanTrend=report?.trends.scans[granularity]||[];
+ const availabilityTrend=report?.trends.serviceAvailability[granularity]||[];
+ const maxTrend=useMemo(()=>Math.max(1,...scanTrend.map(x=>x.discovered)),[scanTrend]);
+ return <main className="page-shell reports-page">
+  <div className="page-heading">
+   <div><div className="eyebrow">EXECUTIVE NETWORK INTELLIGENCE</div><h1>گزارش‌ها و تحلیل مدیریتی</h1><p className="muted">تجمیع سمت سرور از دارایی‌ها، نرم‌افزارها، رخدادها، تغییرات و پایش سرویس‌ها.</p></div>
+   <div className="report-actions"><select aria-label="بازه گزارش" value={days} onChange={e=>setDays(Number(e.target.value))}><option value={7}>۷ روز</option><option value={30}>۳۰ روز</option><option value={90}>۹۰ روز</option></select><select aria-label="دوره‌بندی گزارش" value={granularity} onChange={e=>setGranularity(e.target.value as typeof granularity)}><option value="daily">روزانه</option><option value="weekly">هفتگی</option><option value="monthly">ماهانه</option></select><button className="refresh" onClick={()=>void load()} disabled={loading}>به‌روزرسانی</button><a className="refresh" href={`/api/reports/export?format=csv&days=${days}`}>CSV</a><a className="refresh" href={`/api/reports/export?format=xlsx&days=${days}`}>Excel</a><button className="refresh" onClick={()=>window.print()}>PDF / چاپ</button></div>
+  </div>
+  {error&&<p className="range-message">{error}</p>}
+  {loading?<div className="empty-state">در حال محاسبه گزارش‌ها از پایگاه داده…</div>:report&&<>
+   <div className="reports-summary">
+    {[["کل کلاینت‌های Agentدار",report.summary.totalDevices],["آنلاین",report.summary.onlineDevices],["آفلاین",report.summary.offlineDevices],["دستگاه بدون Agent",report.summary.unmanagedDevices],["رخدادهای باز",report.summary.openEvents],["تغییرات دارایی",report.summary.assetChanges],["میانگین CPU",report.summary.averageCpuPercent===null?"—":Math.round(report.summary.averageCpuPercent)+"٪"],["CPU بالای ۹۰٪",report.summary.highCpuAgents],["دیسک کم‌فضا",report.summary.lowDiskAgents],["هشدار سلامت دیسک",report.summary.diskWarningAgents]].map(([label,value])=><div className="card" key={String(label)}><span className="muted">{label}</span><strong>{typeof value==="number"?number(value):String(value)}</strong></div>)}
+   </div>
+   <div className="report-grid">
+    <section className="report-card"><div className="report-heading"><div><h2>توزیع نوع تجهیزات</h2><p className="muted">بر اساس نوع شناسایی‌شده در Discovery</p></div></div><BarList items={report.deviceTypes}/></section>
+    <section className="report-card"><div className="report-heading"><div><h2>توزیع سیستم‌عامل‌ها</h2><p className="muted">کلاینت‌های دارای Agent</p></div></div><BarList items={report.operatingSystems}/></section>
+    <section className="report-card"><div className="report-heading"><div><h2>سازندگان و مدل‌های سخت‌افزار</h2><p className="muted">بر اساس اجزای سیستم ثبت‌شده</p></div></div><div className="table-wrap"><table className="table"><thead><tr><th>سازنده</th><th>مدل</th><th>تعداد</th></tr></thead><tbody>{report.hardwareModels.map((x,i)=><tr key={x.name+x.model+i}><td>{x.name}</td><td>{x.model||"—"}</td><td>{number(x.value)}</td></tr>)}</tbody></table></div></section>
+    <section className="report-card"><div className="report-heading"><div><h2>نرم‌افزارهای پرکاربرد</h2><p className="muted">تعداد Endpoint و نصب</p></div></div><div className="table-wrap"><table className="table"><thead><tr><th>نرم‌افزار</th><th>سیستم‌ها</th><th>نصب‌ها</th></tr></thead><tbody>{report.popularSoftware.map((x,i)=><tr key={x.name+i}><td>{x.name}</td><td>{number(x.endpoints)}</td><td>{number(x.installs)}</td></tr>)}</tbody></table></div></section>
+    <section className="report-card"><div className="report-heading"><div><h2>نرم‌افزارهای قدیمی</h2><p className="muted">نسخه نصب‌شده در برابر نسخه مرجع</p></div></div><div className="table-wrap"><table className="table"><thead><tr><th>نرم‌افزار</th><th>نسخه فعلی</th><th>نسخه مرجع</th><th>سیستم‌ها</th></tr></thead><tbody>{report.outdatedSoftware.map((x,i)=><tr key={x.name+x.version+i}><td>{x.name}</td><td>{x.version||"—"}</td><td>{x.latest_version||"—"}</td><td>{number(x.endpoints)}</td></tr>)}</tbody></table></div></section>
+    <section className="report-card"><div className="report-heading"><div><h2>دسترس‌پذیری سرویس‌ها</h2><p className="muted">از Probeهای ثبت‌شده در بازه انتخابی</p></div></div><strong className="report-big">{report.summary.serviceAvailabilityPercent===null?"—":number(report.summary.serviceAvailabilityPercent)+"٪"}</strong><p className="muted">تعداد بررسی: {number(report.summary.serviceChecks)} · میانگین تأخیر: {report.summary.averageLatencyMs===null?"—":number(Math.round(report.summary.averageLatencyMs))+" ms"}</p><div className="report-bars">{availabilityTrend.map(x=><div className="report-bar-row" key={x.day}><div className="report-bar-label"><span>{(granularity==="daily"?date(x.day):x.day)}</span><b>{x.checks?number(Math.round(x.successful/x.checks*100))+"٪":"—"}</b></div><div className="report-bar-track"><span style={{width:`${x.checks?x.successful/x.checks*100:0}%`}}/></div></div>)}</div></section>
+    <section className="report-card"><div className="report-heading"><div><h2>تغییرات شبکه و اسکن‌ها</h2><p className="muted">دستگاه‌های کشف‌شده در اسکن‌های روزانه</p></div></div><div className="report-bars">{scanTrend.map(x=><div className="report-bar-row" key={x.day}><div className="report-bar-label"><span>{(granularity==="daily"?date(x.day):x.day)} · {number(x.scans)} اسکن</span><b>{number(x.discovered)}</b></div><div className="report-bar-track"><span style={{width:`${x.discovered/maxTrend*100}%`}}/></div></div>)}</div></section>
+   </div>
+   <p className="settings-help">گزارش در {date(report.generatedAt)} تولید شده است. داده‌های بدون منبع یا بدون نمونه کافی به‌عنوان صفر یا سالم فرض نمی‌شوند. خروجی PDF از پنجره چاپ مرورگر قابل ذخیره است.</p>
+  </>}
+ </main>;
 }

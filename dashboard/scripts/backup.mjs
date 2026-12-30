@@ -28,6 +28,16 @@ db.run("VACUUM INTO ?", [target], (error) => {
     process.exit(1);
   }
 
+  // Verify the new artifact before pruning any known-good backups.
+  const verify = new sqlite3.Database(target);
+  verify.get("PRAGMA integrity_check", (verifyError, row) => {
+    verify.close();
+    if (verifyError || row?.integrity_check !== "ok") {
+      console.error("Backup integrity verification failed:", verifyError?.message || row?.integrity_check || "unknown");
+      try { fs.unlinkSync(target); } catch {}
+      process.exit(1);
+    }
+
   const backups = fs
     .readdirSync(dir)
     .filter((name) => /^network-monitor-\d{8}-\d{6}\.sqlite$/.test(name))
@@ -36,5 +46,6 @@ db.run("VACUUM INTO ?", [target], (error) => {
     fs.unlinkSync(path.join(dir, old));
   }
 
-  console.log(`Backup created: ${target} (kept ${Math.min(backups.length, keep)})`);
+  console.log(`Backup created and integrity-checked: ${target} (kept ${Math.min(backups.length, keep)})`);
+  });
 });

@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 export default function TopbarTools() {
   const [query, setQuery] = useState("");
   const [health, setHealth] = useState<"loading" | "ok" | "degraded" | "error">("loading");
+  const [resourceHint,setResourceHint]=useState("شاخص‌های منابع سرور هنوز دریافت نشده‌اند.");
 
   useEffect(() => {
     let active = true;
@@ -12,7 +13,13 @@ export default function TopbarTools() {
       try {
         const response = await fetch("/api/health", { cache: "no-store" });
         const data = response.ok ? await response.json() : null;
-        if (active) setHealth(data?.status === "ok" ? "ok" : data?.status === "degraded" ? "degraded" : "error");
+        if (active) {
+          setHealth(data?.status === "ok" ? "ok" : data?.status === "degraded" ? "degraded" : "error");
+          const cpu=data?.server?.cpuPercent===null||data?.server?.cpuPercent===undefined?"ناموجود":Math.round(data.server.cpuPercent)+"٪";
+          const memory=data?.server?.memory?.usedPercent===undefined?"ناموجود":Math.round(data.server.memory.usedPercent)+"٪";
+          const disk=data?.server?.disk?.freePercent===undefined?"ناموجود":Math.round(data.server.disk.freePercent)+"٪ آزاد";
+          setResourceHint("CPU: "+cpu+" · RAM: "+memory+" · Disk: "+disk);
+        }
       } catch {
         if (active) setHealth("error");
       }
@@ -42,7 +49,7 @@ export default function TopbarTools() {
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جستجوی IP، نام سیستم، کاربر..." aria-label="جستجوی سراسری کلاینت‌ها" />
         <button type="submit" disabled={!query.trim()}>جستجو</button>
       </form>
-      <span className={"server-health server-health-" + health}>
+      <span title={resourceHint} className={"server-health server-health-" + health}>
         <i aria-hidden="true" />
         {labels[health]}
       </span>

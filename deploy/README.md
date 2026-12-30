@@ -32,7 +32,7 @@ npm run build:agent
 3. در Script Parameters بنویسید:
 
 ```
--ServerUrl http://monitor.example.local:3000 -SourcePath \\fileserver\apps\NetworkMonitorAgent -EnrollmentToken "YOUR_64_CHARACTER_RANDOM_TOKEN"
+-ServerUrl https://monitor.example.local -SourcePath \\fileserver\apps\NetworkMonitorAgent -EnrollmentToken "YOUR_64_CHARACTER_RANDOM_TOKEN"
 ```
 
 با هر بوت، اسکریپت نسخه نصب‌شده را با نسخه روی share مقایسه می‌کند و فقط در صورت تفاوت به‌روزرسانی می‌کند. برای انتشار نسخه جدید کافی است محتوای share را عوض کنید.

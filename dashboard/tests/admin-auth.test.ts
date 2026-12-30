@@ -47,3 +47,65 @@ test("placeholder and weak passwords are rejected", async () => {
   const response = middleware(new NextRequest("http://localhost:3000/"));
   assert.equal(response.status, 503);
 });
+
+
+test("viewer role is read-only and operator role cannot change administrative settings",()=>{
+ process.env.ADMIN_USERNAME=username;
+ process.env.ADMIN_PASSWORD=password;
+ process.env.ADMIN_VIEWER_USERNAME="network-viewer";
+ process.env.ADMIN_VIEWER_PASSWORD="viewer-password-that-is-long-enough-2026";
+ process.env.ADMIN_OPERATOR_USERNAME="network-operator";
+ process.env.ADMIN_OPERATOR_PASSWORD="operator-password-that-is-long-enough-2026";
+ const viewer="Basic "+Buffer.from("network-viewer:viewer-password-that-is-long-enough-2026").toString("base64");
+ const operator="Basic "+Buffer.from("network-operator:operator-password-that-is-long-enough-2026").toString("base64");
+ const read=middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{authorization:viewer}}));
+ assert.equal(read.headers.get("x-middleware-next"),"1");
+ const auditRead=middleware(new NextRequest("http://localhost:3000/api/admin-audit",{headers:{authorization:viewer}}));
+ assert.equal(auditRead.status,403);
+ const write=middleware(new NextRequest("http://localhost:3000/api/scan-settings",{method:"POST",headers:{authorization:viewer}}));
+ assert.equal(write.status,403);
+ const operatorScan=middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{authorization:operator}}));
+ assert.equal(operatorScan.headers.get("x-middleware-next"),"1");
+ const operatorSettings=middleware(new NextRequest("http://localhost:3000/api/scan-settings",{method:"POST",headers:{authorization:operator}}));
+ assert.equal(operatorSettings.status,403);
+ delete process.env.ADMIN_VIEWER_USERNAME;delete process.env.ADMIN_VIEWER_PASSWORD;
+ delete process.env.ADMIN_OPERATOR_USERNAME;delete process.env.ADMIN_OPERATOR_PASSWORD;
+});
+
+test("production HTTPS policy rejects plain HTTP unless a trusted proxy reports HTTPS",()=>{
+ process.env.NODE_ENV="production";
+ process.env.REQUIRE_HTTPS="true";
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
+ const plain=middleware(new NextRequest("http://localhost:3000/"));
+ assert.equal(plain.status,426);
+ process.env.TRUST_PROXY_HEADERS="true";
+ const proxied=middleware(new NextRequest("http://localhost:3000/",{headers:{"x-forwarded-proto":"https","authorization":authorization}}));
+ assert.equal(proxied.headers.get("x-middleware-next"),"1");
+ delete process.env.NODE_ENV;delete process.env.REQUIRE_HTTPS;delete process.env.TRUST_PROXY_HEADERS;
+});
+
+test("admin API requests are rate limited with Retry-After",()=>{
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;process.env.TRUST_PROXY_HEADERS="true";process.env.API_RATE_LIMIT_PER_MINUTE="30";
+ const ip="198.51.100.239";
+ let last:ReturnType<typeof middleware>|null=null;
+ for(let i=0;i<31;i++)last=middleware(new NextRequest("http://localhost:3000/api/software",{headers:{"x-real-ip":ip}}));
+ assert.equal(last?.status,429);
+ assert.ok(Number(last?.headers.get("Retry-After"))>=1);
+ delete process.env.TRUST_PROXY_HEADERS;delete process.env.API_RATE_LIMIT_PER_MINUTE;
+});
+
+
+test("administrator subnet allow-list is enforced only with trusted proxy client IP",()=>{
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
+ process.env.TRUST_PROXY_HEADERS="true";process.env.REQUIRE_HTTPS="false";process.env.ADMIN_ALLOWED_CIDRS="192.0.2.0/24,198.51.100.8/32";
+ const allowed=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"192.0.2.55"}}));
+ assert.equal(allowed.status,200,`allowed subnet request returned ${allowed.status}`);
+ assert.equal(allowed.headers.get("x-middleware-next"),"1");
+ const denied=middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"203.0.113.7"}}));
+ assert.equal(denied.status,403);
+ process.env.ADMIN_INTERNAL_API_TOKEN="internal-api-token-that-is-at-least-32-characters";
+ const internal=middleware(new NextRequest("http://localhost:3000/api/scan-settings",{method:"GET",headers:{authorization,"x-network-monitor-internal-token":process.env.ADMIN_INTERNAL_API_TOKEN}}));
+ assert.equal(internal.headers.get("x-middleware-next"),"1");
+ delete process.env.ADMIN_INTERNAL_API_TOKEN;
+ delete process.env.TRUST_PROXY_HEADERS;delete process.env.REQUIRE_HTTPS;delete process.env.ADMIN_ALLOWED_CIDRS;
+});
