@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server.js";
 import { all,initDb,run } from "../../../../lib/db";
-import { createAdminSessionToken,verifyAdminPassword,type AdminRole } from "../../../../lib/admin-users";
+import { createAdminSessionToken,verifyAdminPassword,getAdminSessionVersion,type AdminRole } from "../../../../lib/admin-users";
 import { recordAdminAudit } from "../../../../lib/admin-audit";
 
 function sourceIp(request:Request){return process.env.TRUST_PROXY_HEADERS==="true"?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim().slice(0,80)||null:null;}
@@ -25,7 +25,9 @@ export async function POST(request:Request){
       return NextResponse.json({error:"نام کاربری یا رمز عبور صحیح نیست."},{status:401});
     }
     const role=user.role as AdminRole;
-    const token=createAdminSessionToken({username:user.username,role,secret,mustChangePassword:Boolean(user.must_change_password)});
+    let sessionVersion:number;
+    try{sessionVersion=await getAdminSessionVersion(user.username);}catch(error){console.error("admin session service unavailable",error);return NextResponse.json({error:"سرویس مدیریت نشست در دسترس نیست؛ تنظیمات Redis را بررسی کنید."},{status:503,headers:{"Cache-Control":"no-store"}});}
+    const token=createAdminSessionToken({username:user.username,role,secret,sessionVersion,mustChangePassword:Boolean(user.must_change_password)});
     const secure=process.env.NODE_ENV==="production"||process.env.REQUIRE_HTTPS==="true";
     const response=NextResponse.json({ok:true,user:{username:user.username,displayName:user.display_name,role,mustChangePassword:Boolean(user.must_change_password)}},{headers:{"Cache-Control":"no-store"}});
     response.cookies.set("nm_session",token,{httpOnly:true,secure,sameSite:"lax",path:"/",maxAge:60*60});
