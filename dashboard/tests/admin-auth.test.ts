@@ -109,3 +109,14 @@ test("administrator subnet allow-list is enforced only with trusted proxy client
  delete process.env.ADMIN_INTERNAL_API_TOKEN;
  delete process.env.TRUST_PROXY_HEADERS;delete process.env.REQUIRE_HTTPS;delete process.env.ADMIN_ALLOWED_CIDRS;
 });
+
+
+test("failed Basic Auth attempts are limited independently from normal API traffic",()=>{
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;process.env.TRUST_PROXY_HEADERS="true";
+ const headers={"x-forwarded-for":"203.0.113.201"};
+ let last:ReturnType<typeof middleware>|null=null;
+ for(let i=0;i<11;i++)last=middleware(new NextRequest("http://localhost:3000/api/clients",{headers}));
+ assert.equal(last?.status,429);
+ assert.ok(Number(last?.headers.get("Retry-After"))>=1);
+ delete process.env.TRUST_PROXY_HEADERS;
+});
