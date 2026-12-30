@@ -551,3 +551,6 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .account-password-form{max-width:520px}
 @media(max-width:900px){.admin-user-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.admin-user-form{grid-template-columns:1fr}.login-card{padding:20px}}
+
+.topbar-action{border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:var(--surface-2);color:var(--text);font-size:12px;text-decoration:none;white-space:nowrap}
+.topbar-action:hover{border-color:var(--accent)}
