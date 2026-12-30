@@ -45,7 +45,7 @@ export async function register(): Promise<void> {
           authorization: `Basic ${Buffer.from(
             `${adminUser}:${adminPassword}`
           ).toString("base64")}`,
-          ...(process.env.TRUST_PROXY_HEADERS === "true" && process.env.REQUIRE_HTTPS === "true" ? { "x-forwarded-proto": "https" } : {})
+          ...(process.env.TRUST_PROXY_HEADERS === "true" && (process.env.REQUIRE_HTTPS === "true" || (process.env.NODE_ENV === "production" && process.env.REQUIRE_HTTPS !== "false")) ? { "x-forwarded-proto": "https" } : {})
         }
       : {};
 
