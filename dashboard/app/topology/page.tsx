@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 type Node = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
-  services?: string[]; serviceDetails?: Array<{name:string;port:number;product:string;version:string;banner:string}>; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
+  services?: string[]; serviceDetails?: Array<{name:string;port:number;product:string;version:string;banner:string}>; agentManaged?: boolean; assetId?: string; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
 type Edge = { id: string; source: string; target: string; relation: string; confidence: number; evidence: string[]; physical: boolean };
 type Topology = {
@@ -206,6 +206,7 @@ export default function TopologyPage() {
             <div><span>وضعیت</span><strong>{statusLabel(selected.status)}</strong></div>
             <div><span>اطمینان تشخیص</span><strong>{Math.round(selected.confidence * 100)}٪</strong></div>
             <div><span>مدیریت Agent</span><strong>{selected.agentManaged ? "دارد" : "بدون Agent"}</strong></div>
+            <div><span>شناسه دارایی</span><strong>{selected.assetId ? <a className="link-button" href={"/assets/"+encodeURIComponent(selected.assetId)}>مشاهده دارایی</a> : "هنوز تطبیق قطعی نشده"}</strong></div>
             <div><span>آخرین مشاهده</span><strong>{faDate(selected.lastSeen)}</strong></div>
           </div>
           {selected.services?.length ? <p>سرویس‌ها: {selected.services.join("، ")}</p> : null}
