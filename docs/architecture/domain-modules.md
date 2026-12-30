@@ -11,7 +11,7 @@
 | Agent Manager | ثبت Agent، کلید، heartbeat، نسخه و وضعیت | `clients` و ثبت Agent |
 | Endpoint Inventory | Snapshot سخت‌افزار، نرم‌افزار و تجهیزات جانبی | `hardware_inventory`, `software_inventory` و تاریخچه |
 | Discovery Engine | اسکن چندمرحله‌ای، شواهد ARP/ICMP/TCP/DNS/SNMP/DHCP/mDNS/SSDP | `network_hosts`, scan runs و observations |
-| Device Identity | تطبیق Agent، MAC، IP، DNS، AD و شواهد شبکه به یک دارایی | **نیازمند canonical asset registry کامل** |
+| Device Identity | حل هویت دارایی با شناسه‌های پایدار، شواهد چندمنبعی و مدیریت تعارض | Canonical Asset Registry پیاده‌سازی شده؛ تطبیق جامع Serial/BIOS UUID/AD و review موارد مبهم باقی است |
 | Network Topology | یال‌ها و اتصال فیزیکی/منطقی با منبع و اطمینان | SNMP FDB، VLAN، LLDP/CDP و topology API |
 | Monitoring Engine | جمع‌آوری Telemetry و Probeهای زیرساخت | `telemetry_samples`, `monitoring_probe_results` |
 | Alert Engine | Rule، dedupe، lifecycle، suppression و audit رخداد | `alert_rules`, `network_events` |
@@ -31,7 +31,7 @@ Agent یک **عامل جمع‌آوری** است؛ Asset یک **دستگاه/د�
 
 ### مدل canonical پیشنهادی
 
-این مدل هدف است؛ جدول‌ها هنوز به‌طور کامل جایگزین مدل فعلی نشده‌اند:
+این مدل نمای مفهومی دامنه است؛ جدول‌های canonical پایه در `main` وجود دارند، اما پوشش کامل همه منابع و مهاجرت همه گزارش‌های تاریخی هنوز انجام نشده است:
 
 ```text
 assets
