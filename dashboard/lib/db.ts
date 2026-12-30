@@ -344,6 +344,21 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL
   )`);
 
+  await rawRun(`CREATE TABLE IF NOT EXISTS admin_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    must_change_password INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_login_at TEXT
+  )`);
+  await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_users_active_role ON admin_users(is_active,role)");
+  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_004_database_admin_users",new Date().toISOString()]);
+
   // Canonical Asset Registry: an Agent is a collector identity, not the physical asset itself.
   await rawRun(`CREATE TABLE IF NOT EXISTS assets (
     asset_id TEXT PRIMARY KEY,

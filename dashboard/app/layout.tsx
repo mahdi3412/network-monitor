@@ -32,6 +32,7 @@ const navigation = [
     { label: "کاربران و Active Directory", href: "/?view=network#directory", icon: "◎", enabled: true },
     { label: "گزارش‌ها", href: "/reports", icon: "▥", enabled: true },
     { label: "تنظیمات", href: "/settings", icon: "⚙", enabled: true },
+    { label: "مدیریت کاربران", href: "/admin-users", icon: "♙", enabled: true },
     { label: "تاریخچه عملیات مدیریتی", href: "/admin-audit", icon: "◷", enabled: true }
   ]}
 ];

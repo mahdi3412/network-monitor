@@ -48,7 +48,36 @@ function basicToken(username: string, password: string): string {
   return `Basic ${btoa(binary)}`;
 }
 
-export function middleware(request: NextRequest) {
+function readCookie(request:NextRequest,name:string){
+ const raw=request.headers.get("cookie")||"";
+ for(const part of raw.split(";")){
+  const index=part.indexOf("=");
+  if(index<0)continue;
+  if(part.slice(0,index).trim()===name)return part.slice(index+1).trim();
+ }
+ return "";
+}
+function decodeBase64Url(value:string){
+ const normalized=value.replace(/-/g,"+").replace(/_/g,"/");
+ const binary=atob(normalized+"=".repeat((4-normalized.length%4)%4));
+ return Uint8Array.from(binary,(character)=>character.charCodeAt(0));
+}
+async function verifyAdminSession(token:string){
+ try{
+  const secret=process.env.ADMIN_SESSION_SECRET||"";
+  if(secret.length<32)return null;
+  const [payload,signature,extra]=token.split(".");
+  if(!payload||!signature||extra!==undefined)return null;
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  const valid=await crypto.subtle.verify("HMAC",key,decodeBase64Url(signature),new TextEncoder().encode(payload));
+  if(!valid)return null;
+  const data=JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
+  if(typeof data.sub!=="string"||!["admin","operator","viewer"].includes(data.role)||!Number.isFinite(data.exp)||data.exp<=Math.floor(Date.now()/1000))return null;
+  return {username:data.sub,role:data.role,mustChangePassword:Boolean(data.pwdChangeRequired)};
+ }catch{return null;}
+}
+
+export async function middleware(request: NextRequest) {
   const requireHttps = process.env.REQUIRE_HTTPS === "true" || (process.env.NODE_ENV === "production" && process.env.REQUIRE_HTTPS !== "false");
   const trustedProxy = process.env.TRUST_PROXY_HEADERS === "true";
   const forwardedProto = trustedProxy ? (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase() : "";
@@ -59,10 +88,12 @@ export function middleware(request: NextRequest) {
 
   if (request.nextUrl.pathname.startsWith("/api/") && !["/api/heartbeat","/api/endpoint-inventory","/api/health"].includes(request.nextUrl.pathname)) {
     const isScan = request.nextUrl.pathname === "/api/network-scan";
+    const isLogin = request.nextUrl.pathname === "/api/auth/login";
     const configuredLimit=Number(process.env.API_RATE_LIMIT_PER_MINUTE||120);
     const baseLimit=Number.isFinite(configuredLimit)?Math.max(30,Math.min(600,Math.floor(configuredLimit))):120;
-    const limit = isScan ? 6 : baseLimit;
-    const retry = rateLimit(request,limit,60*1000,isScan?"scan":"api");
+    const limit = isLogin ? 10 : isScan ? 6 : baseLimit;
+    const windowMs = isLogin ? 15*60*1000 : 60*1000;
+    const retry = rateLimit(request,limit,windowMs,isLogin?"login":isScan?"scan":"api");
     if (retry !== null) return secureHeaders(new NextResponse("Rate limit exceeded.", { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } }));
   }
   // Agent endpoints authenticate with per-agent keys instead of dashboard Basic Auth.
@@ -70,20 +101,7 @@ export function middleware(request: NextRequest) {
     return secureHeaders(NextResponse.next());
   }
 
-  const identities = [
-    { role: "admin", username: process.env.ADMIN_USERNAME || "", password: process.env.ADMIN_PASSWORD || "" },
-    { role: "operator", username: process.env.ADMIN_OPERATOR_USERNAME || "", password: process.env.ADMIN_OPERATOR_PASSWORD || "" },
-    { role: "viewer", username: process.env.ADMIN_VIEWER_USERNAME || "", password: process.env.ADMIN_VIEWER_PASSWORD || "" }
-  ].filter((item) => item.username && item.password.length >= 20 && !item.username.includes(":") && item.username !== "change-this-admin" && item.password !== "replace-with-a-long-random-password");
-
-  if (!identities.some((item) => item.role === "admin")) {
-    return secureHeaders(new NextResponse("A strong ADMIN_USERNAME and ADMIN_PASSWORD are required.", {
-      status: 503,
-      headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" }
-    }));
-  }
-
-  // Reject cross-origin browser writes to avoid Basic-Auth CSRF.
+  // Reject cross-origin browser writes before either Basic Auth or session authentication.
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     const origin = request.headers.get("origin");
     if (origin) {
@@ -97,22 +115,38 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  const supplied = request.headers.get("authorization") || "";
-  const matched = identities.find((item) => supplied === basicToken(item.username,item.password));
-  if (!matched) {
+  const identities = [
+    { role: "admin", username: process.env.ADMIN_USERNAME || "", password: process.env.ADMIN_PASSWORD || "" },
+    { role: "operator", username: process.env.ADMIN_OPERATOR_USERNAME || "", password: process.env.ADMIN_OPERATOR_PASSWORD || "" },
+    { role: "viewer", username: process.env.ADMIN_VIEWER_USERNAME || "", password: process.env.ADMIN_VIEWER_PASSWORD || "" }
+  ].filter((item) => item.username && item.password.length >= 20 && !item.username.includes(":") && item.username !== "change-this-admin" && item.password !== "replace-with-a-long-random-password");
+
+  const publicLoginPath=request.nextUrl.pathname==="/login"||request.nextUrl.pathname==="/api/auth/login";
+  const session=await verifyAdminSession(readCookie(request,"nm_session"));
+  const basicMatch=identities.find((item)=>request.headers.get("authorization")===basicToken(item.username,item.password));
+  const matched=session?{role:session.role,username:session.username}:basicMatch;
+
+  if(publicLoginPath&&!matched){
+    const loginCidrs=(process.env.ADMIN_ALLOWED_CIDRS||"").split(",").map(value=>value.trim()).filter(Boolean);
+    if(loginCidrs.length){
+      const loginIp=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
+      if(!loginIp||!ipAllowed(loginIp,loginCidrs))return secureHeaders(new NextResponse("Administrative login is not allowed from this subnet.",{status:403,headers:{"Cache-Control":"no-store"}}));
+    }
+    return secureHeaders(NextResponse.next());
+  }
+  if(!matched){
+    if(!identities.some((item)=>item.role==="admin"))return secureHeaders(new NextResponse("A strong ADMIN_USERNAME and ADMIN_PASSWORD are required, or sign in with a database user.",{status:503,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}}));
     const authRetry=rateLimit(request,10,15*60*1000,"auth-fail");
     if(authRetry!==null)return secureHeaders(new NextResponse("Too many failed authentication attempts.",{status:429,headers:{"Retry-After":String(authRetry),"Cache-Control":"no-store"}}));
-    return secureHeaders(new NextResponse("Authentication required.", {
-      status: 401,
-      headers: {
-        "WWW-Authenticate": 'Basic realm="Network Monitor", charset="UTF-8"',
-        "Cache-Control": "no-store",
-        "Content-Type": "text/plain; charset=utf-8"
-      }
-    }));
+    return secureHeaders(new NextResponse("Authentication required.",{status:401,headers:{"WWW-Authenticate":'Basic realm="Network Monitor", charset="UTF-8"',"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}}));
   }
 
-  const adminOnlyPath = ["/admin-audit","/api/admin-audit","/settings","/api/scan-settings","/alert-rules","/api/alert-rules","/api/assets/identity"].some(path=>request.nextUrl.pathname===path||request.nextUrl.pathname.startsWith(path+"/"));
+  if(session?.mustChangePassword&&!["/account","/api/auth/change-password","/api/auth/logout"].includes(request.nextUrl.pathname)){
+    if(request.nextUrl.pathname.startsWith("/api/"))return secureHeaders(new NextResponse("Password change required.",{status:403,headers:{"Cache-Control":"no-store"}}));
+    return secureHeaders(NextResponse.redirect(new URL("/account?changePassword=1",request.url)));
+  }
+
+  const adminOnlyPath = ["/admin-audit","/api/admin-audit","/settings","/api/scan-settings","/alert-rules","/api/alert-rules","/api/assets/identity","/admin-users","/api/admin-users"].some(path=>request.nextUrl.pathname===path||request.nextUrl.pathname.startsWith(path+"/"));
   if(adminOnlyPath&&matched.role!=="admin"){
     return secureHeaders(new NextResponse("Administrator role required for this resource.",{status:403,headers:{"Cache-Control":"no-store"}}));
   }
@@ -120,7 +154,8 @@ export function middleware(request: NextRequest) {
   if (!["GET","HEAD","OPTIONS"].includes(request.method)) {
     const pathname=request.nextUrl.pathname;
     const operatorAllowed = pathname === "/api/network-scan" || pathname === "/api/network-events";
-    if (matched.role === "viewer" || (matched.role === "operator" && !operatorAllowed)) {
+    const selfServiceAllowed = pathname === "/api/auth/change-password" || pathname === "/api/auth/logout";
+    if ((matched.role === "viewer" && !selfServiceAllowed) || (matched.role === "operator" && !operatorAllowed && !selfServiceAllowed)) {
       return secureHeaders(new NextResponse("Insufficient role for this operation.", { status: 403, headers: { "Cache-Control":"no-store" } }));
     }
   }

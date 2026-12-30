@@ -29,6 +29,10 @@ export default function TopbarTools() {
     return () => { active = false; window.clearInterval(timer); };
   }, []);
 
+  async function logout(){
+    try{await fetch("/api/auth/logout",{method:"POST"});}finally{window.location.assign("/login");}
+  }
+
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = query.trim();
@@ -53,6 +57,8 @@ export default function TopbarTools() {
         <i aria-hidden="true" />
         {labels[health]}
       </span>
+      <a className="topbar-action" href="/account">حساب کاربری</a>
+      <button className="topbar-action" type="button" onClick={()=>void logout()}>خروج</button>
     </div>
   );
 }

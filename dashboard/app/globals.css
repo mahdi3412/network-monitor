@@ -532,3 +532,25 @@ input::placeholder,textarea::placeholder{color:#70839D}
 .asset-merge-form button:disabled{opacity:.45;cursor:not-allowed}
 .success-message{margin:8px 0;color:#3DBB8A;font-size:13px}
 @media(max-width:850px){.asset-merge-form{grid-template-columns:1fr}}
+
+
+/* Database-backed account administration */
+.login-shell{display:grid;place-items:center;min-height:calc(100vh - 120px);padding:24px}
+.login-card{width:min(440px,100%);padding:28px;border:1px solid var(--border);border-radius:16px;background:var(--surface);display:grid;gap:14px}
+.login-card h1{font-size:23px;margin:0}
+.login-card form,.account-password-form{display:grid;gap:12px}
+.login-card label,.account-password-form label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.login-card input,.account-password-form input,.admin-user-form input,.admin-user-form select,.admin-user-actions button,.admin-users select{min-height:40px;padding:8px 11px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)}
+.login-card form button,.account-password-form button,.admin-user-form button{min-height:42px;padding:8px 14px;border:0;border-radius:8px;background:var(--brand);color:#fff;font-weight:650}
+.login-card button:disabled,.account-password-form button:disabled,.admin-user-form button:disabled{opacity:.5;cursor:not-allowed}
+.login-footnote{font-size:11px;line-height:1.8}
+.admin-user-form{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr)) auto;gap:10px;align-items:end}
+.admin-user-form label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.admin-user-actions{display:flex;gap:6px;flex-wrap:wrap}
+.admin-user-actions button{min-height:32px;padding:5px 8px;font-size:11px}
+.account-password-form{max-width:520px}
+@media(max-width:900px){.admin-user-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.admin-user-form{grid-template-columns:1fr}.login-card{padding:20px}}
+
+.topbar-action{border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:var(--surface-2);color:var(--text);font-size:12px;text-decoration:none;white-space:nowrap}
+.topbar-action:hover{border-color:var(--accent)}
