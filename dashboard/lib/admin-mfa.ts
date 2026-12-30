@@ -68,3 +68,26 @@ export function verifyMfaChallengeToken(token:string,secret:string):string|null{
   return data.typ==="mfa"&&typeof data.sub==="string"&&Number.isFinite(data.exp)&&data.exp>Math.floor(Date.now()/1000)?data.sub:null;
  }catch{return null;}
 }
+
+function challengeNonce(token:string){
+ try{const payload=token.split(".")[0];const data=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));return typeof data.nonce==="string"&&/^[A-Za-z0-9_-]{16}$/.test(data.nonce)?data.nonce:null;}catch{return null;}
+}
+async function challengeRedis(command:string[]){
+ const urlRaw=process.env.UPSTASH_REDIS_REST_URL||"",url=urlRaw.endsWith("/")?urlRaw.slice(0,-1):urlRaw,token=process.env.UPSTASH_REDIS_REST_TOKEN||"";
+ if(!url.startsWith("https://")||!token)throw new Error("Shared MFA challenge store is not configured.");
+ const response=await fetch(url,{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(command),cache:"no-store"});
+ if(!response.ok)throw new Error("Shared MFA challenge store is unavailable.");
+ const data=await response.json() as {result?:unknown};if(!Object.prototype.hasOwnProperty.call(data,"result"))throw new Error("Invalid MFA challenge store response.");
+ return data.result;
+}
+export async function storeMfaChallenge(token:string){
+ const nonce=challengeNonce(token);if(!nonce)throw new Error("MFA challenge token is invalid.");
+ const result=await challengeRedis(["SET","network-monitor:mfa-challenge:"+nonce,"1","EX","300","NX"]);
+ if(result!=="OK")throw new Error("MFA challenge nonce collision.");
+}
+export async function consumeMfaChallenge(token:string){
+ const nonce=challengeNonce(token);if(!nonce)return false;
+ const script="local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]); return v end; return nil";
+ const result=await challengeRedis(["EVAL",script,"1","network-monitor:mfa-challenge:"+nonce]);
+ return String(result||"")==="1";
+}
