@@ -920,7 +920,7 @@ export async function POST(request: Request) {
         ]
       );
 
-      await recordAdminAudit({actor:auditActor(request),action:"ad_user_sync",resourceType:"directory_user",resourceId:personnelId,details:{found:true,username:user.username},sourceIp:auditIp(request)});
+      await recordAdminAudit({actor:auditActor(request),action:"ad_user_sync",resourceType:"directory_user",resourceId:personnelId,details:{found:true},sourceIp:auditIp(request)});
       return json({ ok: true, found: true, user });
     }
 
