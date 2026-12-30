@@ -163,7 +163,7 @@ test("configured Upstash rate limit is shared and fails closed on backend errors
   return new Response(JSON.stringify({result:[count<=2?1:0,45]}),{status:200,headers:{"Content-Type":"application/json"}});
  }) as typeof fetch;
  try{
-  const headers={"x-forwarded-for":"198.51.100.241"};
+  const headers={"x-forwarded-for":"198.51.100.241",authorization};
   const first=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
   const second=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
   const third=await middleware(new NextRequest("http://localhost:3000/api/software",{headers}));
