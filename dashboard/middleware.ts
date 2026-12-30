@@ -50,10 +50,14 @@ export function middleware(request: NextRequest) {
     return secureHeaders(NextResponse.next());
   }
 
-  const username = process.env.ADMIN_USERNAME || "";
-  const password = process.env.ADMIN_PASSWORD || "";
-  if (!username || !password || username.includes(":") || username === "change-this-admin" || password.length < 20 || password === "replace-with-a-long-random-password") {
-    return secureHeaders(new NextResponse("Network Monitor admin credentials are missing or too weak. Set a unique username and a password with at least 20 characters.", {
+  const identities = [
+    { role: "admin", username: process.env.ADMIN_USERNAME || "", password: process.env.ADMIN_PASSWORD || "" },
+    { role: "operator", username: process.env.ADMIN_OPERATOR_USERNAME || "", password: process.env.ADMIN_OPERATOR_PASSWORD || "" },
+    { role: "viewer", username: process.env.ADMIN_VIEWER_USERNAME || "", password: process.env.ADMIN_VIEWER_PASSWORD || "" }
+  ].filter((item) => item.username && item.password.length >= 20 && !item.username.includes(":") && item.username !== "change-this-admin" && item.password !== "replace-with-a-long-random-password");
+
+  if (!identities.some((item) => item.role === "admin")) {
+    return secureHeaders(new NextResponse("A strong ADMIN_USERNAME and ADMIN_PASSWORD are required.", {
       status: 503,
       headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" }
     }));
@@ -62,28 +66,20 @@ export function middleware(request: NextRequest) {
   // Reject cross-origin browser writes to avoid Basic-Auth CSRF.
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     const origin = request.headers.get("origin");
-
     if (origin) {
       try {
         const originHost = new URL(origin).host.toLowerCase();
         const requestHost = (request.headers.get("host") || "").toLowerCase();
-
-        if (!requestHost || originHost !== requestHost) {
-          return new NextResponse("Cross-origin request blocked.", {
-            status: 403
-          });
-        }
+        if (!requestHost || originHost !== requestHost) return secureHeaders(new NextResponse("Cross-origin request blocked.", { status: 403 }));
       } catch {
-        return new NextResponse("Invalid request origin.", {
-          status: 403
-        });
+        return secureHeaders(new NextResponse("Invalid request origin.", { status: 403 }));
       }
     }
   }
 
-  const expected = basicToken(username, password);
   const supplied = request.headers.get("authorization") || "";
-  if (supplied !== expected) {
+  const matched = identities.find((item) => supplied === basicToken(item.username,item.password));
+  if (!matched) {
     return secureHeaders(new NextResponse("Authentication required.", {
       status: 401,
       headers: {
@@ -94,7 +90,18 @@ export function middleware(request: NextRequest) {
     }));
   }
 
-  return secureHeaders(NextResponse.next());
+  if (!["GET","HEAD","OPTIONS"].includes(request.method)) {
+    const pathname=request.nextUrl.pathname;
+    const operatorAllowed = pathname === "/api/network-scan" || pathname === "/api/network-events";
+    if (matched.role === "viewer" || (matched.role === "operator" && !operatorAllowed)) {
+      return secureHeaders(new NextResponse("Insufficient role for this operation.", { status: 403, headers: { "Cache-Control":"no-store" } }));
+    }
+  }
+
+  const forwardedHeaders=new Headers(request.headers);
+  forwardedHeaders.set("x-network-monitor-user",matched.username);
+  forwardedHeaders.set("x-network-monitor-role",matched.role);
+  return secureHeaders(NextResponse.next({request:{headers:forwardedHeaders}}));
 }
 
 export const config = {
