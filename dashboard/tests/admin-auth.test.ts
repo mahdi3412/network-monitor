@@ -127,7 +127,10 @@ test("database user signed session authenticates without bootstrap Basic Auth",a
  delete process.env.ADMIN_USERNAME;delete process.env.ADMIN_PASSWORD;
  process.env.ADMIN_SESSION_SECRET="test-session-secret-with-more-than-32-characters";
  process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
- const originalFetch=globalThis.fetch;globalThis.fetch=(async()=>new Response(JSON.stringify({result:0}),{status:200})) as typeof fetch;
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
+   const command=JSON.parse(String(init?.body||"[]"));
+   return new Response(JSON.stringify({result:command[0]==="GET"?0:[1,60]}),{status:200});
+  }) as typeof fetch;
  const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET,sessionVersion:0});
  const response=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+token}}));
  assert.equal(response.headers.get("x-middleware-next"),"1");
