@@ -42,6 +42,21 @@ function rawRun(sql: string, params: any[] = []): Promise<void> {
   }
 }
 
+async function applySchemaMigration(version:string,operation:()=>Promise<void>):Promise<boolean>{
+  const applied=await rawAll<any>("SELECT version FROM schema_migrations WHERE version=?",[version]);
+  if(applied.length)return false;
+  await rawRun("BEGIN IMMEDIATE");
+  try{
+    await operation();
+    await rawRun("INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)",[version,new Date().toISOString()]);
+    await rawRun("COMMIT");
+    return true;
+  }catch(error){
+    await rawRun("ROLLBACK").catch(()=>undefined);
+    throw error;
+  }
+}
+
 export function all<T = any>(sql: string, params: any[] = []): Promise<T[]> {
   return initDb().then(() => enqueue(() => rawAll<T>(sql, params)));
 }
@@ -356,14 +371,15 @@ export function initDb(): Promise<void> {
     updated_at TEXT NOT NULL,
     last_login_at TEXT
   )`);
-  const adminUserColumns=await rawAll<any>("PRAGMA table_info(admin_users)");
-  if(!adminUserColumns.some((column)=>column.name==="mfa_enabled"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0");
-  if(!adminUserColumns.some((column)=>column.name==="mfa_secret_encrypted"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_secret_encrypted TEXT");
-  if(!adminUserColumns.some((column)=>column.name==="mfa_pending_secret_encrypted"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_pending_secret_encrypted TEXT");
-  if(!adminUserColumns.some((column)=>column.name==="mfa_recovery_codes_hash"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_recovery_codes_hash TEXT");
   await rawRun("CREATE INDEX IF NOT EXISTS idx_admin_users_active_role ON admin_users(is_active,role)");
   await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_004_database_admin_users",new Date().toISOString()]);
-  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_005_admin_totp_mfa",new Date().toISOString()]);
+  await applySchemaMigration("20261230_005_admin_totp_mfa",async()=>{
+    const columns=await rawAll<any>("PRAGMA table_info(admin_users)");
+    if(!columns.some((column)=>column.name==="mfa_enabled"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0");
+    if(!columns.some((column)=>column.name==="mfa_secret_encrypted"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_secret_encrypted TEXT");
+    if(!columns.some((column)=>column.name==="mfa_pending_secret_encrypted"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_pending_secret_encrypted TEXT");
+    if(!columns.some((column)=>column.name==="mfa_recovery_codes_hash"))await rawRun("ALTER TABLE admin_users ADD COLUMN mfa_recovery_codes_hash TEXT");
+  });
 
   // Canonical Asset Registry: an Agent is a collector identity, not the physical asset itself.
   await rawRun(`CREATE TABLE IF NOT EXISTS assets (
@@ -377,10 +393,11 @@ export function initDb(): Promise<void> {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
-  const assetLifecycleColumns=await rawAll<any>("PRAGMA table_info(assets)");
-  if(!assetLifecycleColumns.some((column)=>column.name==="merged_into_asset_id"))await rawRun("ALTER TABLE assets ADD COLUMN merged_into_asset_id TEXT");
-  await rawRun("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(?,?)",["20261230_003_asset_merge_lifecycle",new Date().toISOString()]);
-  await rawRun("CREATE INDEX IF NOT EXISTS idx_assets_merged_into ON assets(merged_into_asset_id)");
+  await applySchemaMigration("20261230_003_asset_merge_lifecycle",async()=>{
+    const columns=await rawAll<any>("PRAGMA table_info(assets)");
+    if(!columns.some((column)=>column.name==="merged_into_asset_id"))await rawRun("ALTER TABLE assets ADD COLUMN merged_into_asset_id TEXT");
+    await rawRun("CREATE INDEX IF NOT EXISTS idx_assets_merged_into ON assets(merged_into_asset_id)");
+  });
 
   await rawRun(`CREATE TABLE IF NOT EXISTS asset_agent_links (
     asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
@@ -432,10 +449,7 @@ export function initDb(): Promise<void> {
   await rawRun("CREATE INDEX IF NOT EXISTS idx_asset_agent_links_agent ON asset_agent_links(agent_id)");
 
   const canonicalMigration = "20261230_002_canonical_asset_registry";
-  const canonicalApplied = await rawAll<any>("SELECT version FROM schema_migrations WHERE version=?", [canonicalMigration]);
-  if (!canonicalApplied.length) {
-    await rawRun("BEGIN IMMEDIATE");
-    try {
+  await applySchemaMigration(canonicalMigration,async()=>{
       const now = new Date().toISOString();
       // This migration runs before the legacy hardware-column compatibility block below.
       const canonicalClientColumns=await rawAll<any>("PRAGMA table_info(clients)");
@@ -502,13 +516,7 @@ export function initDb(): Promise<void> {
         await rawRun("UPDATE assets SET last_seen_at=CASE WHEN last_seen_at<? THEN ? ELSE last_seen_at END,updated_at=? WHERE asset_id=?",
           [lastSeen,lastSeen,now,assetId]);
       }
-      await rawRun("INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)",[canonicalMigration,now]);
-      await rawRun("COMMIT");
-    } catch(error) {
-      await rawRun("ROLLBACK").catch(()=>undefined);
-      throw error;
-    }
-  }
+  });
 
   await rawRun(`CREATE TABLE IF NOT EXISTS directory_computers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
