@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { recordAdminAudit } from "../../../../lib/admin-audit";
 export const runtime="nodejs";
 export async function POST(request:Request){
