@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { all, initDb, run } from "../../../../lib/db";
 import { buildUnmanagedQuery } from "../../../../lib/unmanaged-query";
+import { buildCanonicalAssetIndex,resolveCanonicalAssetId } from "../../../../lib/asset-identity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const CSV_HEADERS = ["IP", "نام", "MAC", "نوع دستگاه", "سرویس‌ها", "کاربر", "زیرشبکه", "اولین بار", "آخرین بار", "وضعیت"];
+const CSV_HEADERS = ["IP", "نام", "MAC", "شناسه دارایی", "نوع دستگاه", "سرویس‌ها", "کاربر", "زیرشبکه", "اولین بار", "آخرین بار", "وضعیت"];
 const TYPE_FA: Record<string, string> = {
   windows: "ویندوز",
   printer: "چاپگر",
@@ -53,9 +54,14 @@ export async function GET(req: Request) {
     const scanIntervalMs = Math.max(60, Number(process.env.NETWORK_SCAN_INTERVAL_SECONDS || 900)) * 1000;
     const onlineSince = new Date(now - scanIntervalMs * 2).toISOString();
 
-    const rows = await all<any>(query.listSql, query.listArgs as any[]);
+    const [rows,assetIdentifiers] = await Promise.all([
+      all<any>(query.listSql, query.listArgs as any[]),
+      all<any>("SELECT asset_id,normalized_value FROM asset_identifiers WHERE identifier_type='mac' AND length(normalized_value)=12")
+    ]);
+    const canonicalIndex=buildCanonicalAssetIndex(assetIdentifiers,[]);
     const items = rows.map((row) => ({
       ...row,
+      asset_id:resolveCanonicalAssetId(canonicalIndex,{mac:row.mac})||null,
       services: parseServices(row.services),
       online: String(row.last_seen || "") >= onlineSince
     }));
@@ -64,7 +70,7 @@ export async function GET(req: Request) {
       const lines = [CSV_HEADERS.map(csvCell).join(",")];
       for (const r of items) {
         lines.push(
-          [r.ip, r.hostname, r.mac, TYPE_FA[r.device_type || "unknown"] || r.device_type, r.services.join(" "),
+          [r.ip, r.hostname, r.mac, r.asset_id||"", TYPE_FA[r.device_type || "unknown"] || r.device_type, r.services.join(" "),
             r.username, r.subnet, r.first_seen, r.last_seen, r.online ? "آنلاین" : "آفلاین"].map(csvCell).join(",")
         );
       }

@@ -17,6 +17,7 @@ type ClientRow = {
   model?: string;
   serial_number?: string;
   status?: string;
+  asset_id?: string;
   last_seen?: string;
 };
 
@@ -209,7 +210,7 @@ export default function ClientsPage() {
                 <tr key={client.agent_id}>
                   <td><span className={"status " + (client.status || "offline")}>{statusText(client.status)}</span></td>
                   <td>{client.ip || "—"}</td>
-                  <td><a className="link-button" href={"/clients/" + encodeURIComponent(client.agent_id)}>{client.hostname || client.agent_id}</a></td>
+                  <td><a className="link-button" href={"/clients/" + encodeURIComponent(client.agent_id)}>{client.hostname || client.agent_id}</a>{client.asset_id&&<div><a className="muted" href={"/assets/"+encodeURIComponent(client.asset_id)}>دفتر دارایی</a></div>}</td>
                   <td>{[client.first_name, client.last_name].filter(Boolean).join(" ") || client.username || "—"}</td>
                   <td>{client.personnel_id || "—"}</td>
                   <td>{[client.os, client.os_version].filter(Boolean).join(" ") || "—"}</td>
