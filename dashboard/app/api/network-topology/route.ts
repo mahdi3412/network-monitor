@@ -4,6 +4,7 @@ import { detectDefaultGatewayIps, detectServerRanges } from "../../../lib/server
 import { getEffectiveScanConfig } from "../../../lib/scan-settings";
 import { getLldpNeighbors } from "../../../lib/local-discovery";
 import { classifyDevice, stableMacIdentity } from "../../../lib/discovery-utils";
+import { buildCanonicalAssetIndex, resolveCanonicalAssetId } from "../../../lib/asset-identity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ type SnmpProbeRow = { ip: string; status: string; last_attempt: string; sys_name
 type TopologyNode = {
   id: string; kind: string; label: string; ip?: string; ips?: string[]; mac?: string;
   subnet?: string; vendor?: string; confidence: number; status?: string;
-  services?: string[]; serviceDetails?: Array<{name:string;port:number;product:string;version:string;banner:string}>; agentManaged?: boolean; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
+  services?: string[]; serviceDetails?: Array<{name:string;port:number;product:string;version:string;banner:string}>; agentManaged?: boolean; assetId?: string; lastSeen?: string; evidence: string[]; diagnostics?: Record<string,string>;
 };
 type TopologyEdge = {
   id: string; source: string; target: string; relation: string;
@@ -58,10 +59,12 @@ function deviceLabel(type: string, hostname: string | null, ip: string) {
 
 export async function GET() {
   await initDb();
-  const [hosts, clients, ranges, detected, gateways, config, lldpNeighbors, switches, switchPorts, vlans, switchNeighbors, snmpProbes] = await Promise.all([
+  const [hosts, clients, assetIdentifiers, assetAgentLinks, ranges, detected, gateways, config, lldpNeighbors, switches, switchPorts, vlans, switchNeighbors, snmpProbes] = await Promise.all([
     all<HostRow>(`SELECT agent_id,ip,hostname,mac,subnet,device_type,device_vendor,detection_confidence,evidence_json,identity_diagnostics,services,method,last_seen,reachable,missed_scans
       FROM network_hosts ORDER BY last_seen DESC`),
     all<any>("SELECT agent_id,ip,mac,hostname,os,os_version,last_seen FROM clients ORDER BY last_seen DESC"),
+    all<any>("SELECT asset_id,normalized_value FROM asset_identifiers WHERE identifier_type='mac' AND length(normalized_value)=12"),
+    all<any>("SELECT asset_id,agent_id FROM asset_agent_links"),
     all<any>("SELECT subnet,source,last_seen FROM network_ranges WHERE agent_id<>'__server_config__' ORDER BY subnet"),
     detectServerRanges(),
     detectDefaultGatewayIps(),
@@ -77,6 +80,8 @@ export async function GET() {
   const onlineMs = Math.max(10 * 60 * 1000, config.intervalSeconds * 2000);
   const recentMs = Math.max(30 * 60 * 1000, config.intervalSeconds * 4000);
   const gatewaySet = new Set(gateways);
+  const canonicalAssetIndex=buildCanonicalAssetIndex(assetIdentifiers,assetAgentLinks);
+  const assetByMac=canonicalAssetIndex.byMac;
   const hostByIp = new Map<string, HostRow>();
   for (const host of hosts) if (!hostByIp.has(host.ip)) hostByIp.set(host.ip, host);
 
@@ -162,7 +167,9 @@ export async function GET() {
       ip: primary.ip || agentClient?.ip, ips: allIps, mac: mac || agentClient?.mac || undefined, subnet: primary.subnet || undefined,
       vendor: primary.device_vendor || undefined,
       confidence: Math.max(...group.map((item) => Number(item.detection_confidence || 0.1)), Number(agentClassification?.confidence || 0)),
-      status, services, serviceDetails, agentManaged, lastSeen, evidence, diagnostics
+      status, services, serviceDetails, agentManaged,
+      assetId: resolveCanonicalAssetId(canonicalAssetIndex,{agentId:agentClient?.agent_id,mac:stableMac}),
+      lastSeen, evidence, diagnostics
     });
     for (const item of group) if (item.agent_id !== "__server__") representedAgentIds.add(item.agent_id);
     for (const client of matchingClients) representedAgentIds.add(String(client.agent_id));
@@ -245,6 +252,7 @@ export async function GET() {
       endpointNode = "fdb-device:" + stableMac;
       nodes.push({
         id: endpointNode, kind: "unknown", label: "MAC " + port.mac, mac: port.mac,
+        assetId: assetByMac.get(stableMac.replace(/[^0-9a-f]/gi,"").toLowerCase()),
         confidence: 0.38, evidence: ["snmp-bridge-forwarding-database", "endpoint-not-yet-correlated"],
         diagnostics: { macLearning: "success", ipIdentity: "not-yet-correlated" }
       });
@@ -282,6 +290,7 @@ export async function GET() {
       const kind = /switch|catalyst|nexus|procurve|aruba/i.test(name) ? "switch" : /router|gateway/i.test(name) ? "router" : /access[- ]?point|(^|[-_.])ap([-_.]|$)/i.test(name) ? "access_point" : "unknown";
       nodes.push({
         id: target, kind, label: name, confidence: 0.88,
+        assetId: chassisMac ? assetByMac.get(chassisMac.replace(/[^0-9a-f]/gi,"").toLowerCase()) : undefined,
         evidence: [neighbor.protocol.toLowerCase() + "-remote-neighbor", "local-switch:" + neighbor.switch_ip],
         diagnostics: { [neighbor.protocol.toLowerCase()]: "success" }
       });
@@ -338,7 +347,7 @@ export async function GET() {
       id, kind: classification.deviceType,
       label: String(client.hostname || ip), ip, mac: mac || undefined,
       confidence: classification.confidence, status: faStatus(client.last_seen, 1, onlineMs, recentMs),
-      agentManaged: true, lastSeen: client.last_seen,
+      agentManaged: true, assetId: resolveCanonicalAssetId(canonicalAssetIndex,{agentId:client.agent_id,mac:client.mac}), lastSeen: client.last_seen,
       evidence: ["authenticated-agent-heartbeat", client.os || "", client.os_version || "", ...classification.evidence].filter(Boolean),
       diagnostics: { agentHeartbeat: "success", networkDiscovery: "not-yet-correlated" }
     });
