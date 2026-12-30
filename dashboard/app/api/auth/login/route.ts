@@ -19,7 +19,7 @@ export async function POST(request:Request){
     const user=rows[0];
     if(!user||!user.is_active||!verifyAdminPassword(password,String(user.password_hash||"")))return NextResponse.json({error:"نام کاربری یا رمز عبور صحیح نیست."},{status:401});
     const role=user.role as AdminRole;
-    const token=createAdminSessionToken({username:user.username,role,secret});
+    const token=createAdminSessionToken({username:user.username,role,secret,mustChangePassword:Boolean(user.must_change_password)});
     const secure=process.env.NODE_ENV==="production"||process.env.REQUIRE_HTTPS==="true";
     const response=NextResponse.json({ok:true,user:{username:user.username,displayName:user.display_name,role,mustChangePassword:Boolean(user.must_change_password)}},{headers:{"Cache-Control":"no-store"}});
     response.cookies.set("nm_session",token,{httpOnly:true,secure,sameSite:"lax",path:"/",maxAge:60*60});
