@@ -1,0 +1,22 @@
+import { NextResponse } from "next/server.js";
+import { all,initDb,run } from "../../../../../lib/db";
+import { hashAdminPassword,verifyAdminPassword } from "../../../../../lib/admin-users";
+import { recordAdminAudit } from "../../../../../lib/admin-audit";
+
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+export async function POST(request:Request){
+  try{
+    await initDb();
+    const username=request.headers.get("x-network-monitor-user")||"";
+    if(!username)return NextResponse.json({error:"نشست معتبر نیست."},{status:401});
+    const body=await request.json();const current=String(body?.currentPassword||"");const next=String(body?.newPassword||"");
+    if(next.length<14||next.length>256)return NextResponse.json({error:"رمز جدید باید حداقل ۱۴ نویسه داشته باشد."},{status:400});
+    const rows=await all<any>("SELECT id,password_hash FROM admin_users WHERE username=? COLLATE NOCASE AND is_active=1",[username]);
+    const user=rows[0];if(!user||!verifyAdminPassword(current,String(user.password_hash||"")))return NextResponse.json({error:"رمز فعلی صحیح نیست."},{status:401});
+    if(current===next)return NextResponse.json({error:"رمز جدید باید با رمز فعلی متفاوت باشد."},{status:400});
+    await run("UPDATE admin_users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?",[hashAdminPassword(next),new Date().toISOString(),user.id]);
+    await recordAdminAudit({actor:username,action:"admin_user_password_change",resourceType:"admin_user",resourceId:String(user.id),details:{selfService:true}});
+    return NextResponse.json({ok:true},{headers:{"Cache-Control":"no-store"}});
+  }catch(error){console.error("admin password change failed",error);return NextResponse.json({error:"تغییر رمز عبور ناموفق بود."},{status:500});}
+}
