@@ -60,6 +60,8 @@ test("viewer role is read-only and operator role cannot change administrative se
  const operator="Basic "+Buffer.from("network-operator:operator-password-that-is-long-enough-2026").toString("base64");
  const read=middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{authorization:viewer}}));
  assert.equal(read.headers.get("x-middleware-next"),"1");
+ const auditRead=middleware(new NextRequest("http://localhost:3000/api/admin-audit",{headers:{authorization:viewer}}));
+ assert.equal(auditRead.status,403);
  const write=middleware(new NextRequest("http://localhost:3000/api/scan-settings",{method:"POST",headers:{authorization:viewer}}));
  assert.equal(write.status,403);
  const operatorScan=middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{authorization:operator}}));
