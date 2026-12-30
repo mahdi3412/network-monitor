@@ -7,6 +7,7 @@ import {
   saveConfiguredNetworkRanges
 } from "../../../lib/network-ranges";
 import { detectServerIpv4Ranges } from "../../../lib/server-network";
+import { recordAdminAudit } from "../../../lib/admin-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -145,6 +146,7 @@ export async function POST(request: Request) {
     }
 
     const saved = await saveConfiguredNetworkRanges(ranges);
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"network_ranges_update",resourceType:"network_ranges",details:{count:saved.length,ranges:saved}});
     return noStoreJson({ ok: true, ranges: saved });
   } catch (error) {
     console.error("saving network range settings failed", error);
