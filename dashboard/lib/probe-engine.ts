@@ -91,6 +91,7 @@ async function probeTarget(target:Target,now:Date){
 }
 
 export async function evaluateMonitoringTargets(now=new Date()){
+ const lock=await withDistributedAlertLock("network-monitor:monitoring-target-probes",900000,async()=>{
  if(running)return;
  running=true;
  try{
@@ -111,4 +112,6 @@ export async function evaluateMonitoringTargets(now=new Date()){
    await run("DELETE FROM monitoring_probe_results WHERE checked_at<?",[cutoff]);
   }
  }finally{running=false;}
+ });
+ if(!lock.acquired)return;
 }
