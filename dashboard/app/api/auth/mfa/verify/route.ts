@@ -21,14 +21,14 @@ export async function POST(request:Request){
   let usedRecoveryCode=false;
   if(!verifyTotpCode(mfaSecret,code)){
    const current=String(user.mfa_recovery_codes_hash||"[]");const remaining=consumeRecoveryCode(current,code);
-   if(!remaining)return NextResponse.json({error:"کد یک‌بارمصرف یا بازیابی معتبر نیست."},{status:401,headers:{"Cache-Control":"no-store"}});
+   if(!remaining){await recordAdminAudit({actor:user.username,action:"admin_mfa_failed",resourceType:"admin_session",resourceId:String(user.id),details:{reason:"invalid_totp_or_recovery_code"}});return NextResponse.json({error:"کد یک‌بارمصرف یا بازیابی معتبر نیست."},{status:401,headers:{"Cache-Control":"no-store"}});}
    const consumed=await withTransaction(async tx=>{
     const latest=await tx.all<any>("SELECT mfa_recovery_codes_hash FROM admin_users WHERE id=?",[user.id]);
     if(String(latest[0]?.mfa_recovery_codes_hash||"[]")!==current)return false;
     await tx.run("UPDATE admin_users SET mfa_recovery_codes_hash=?,updated_at=? WHERE id=?",[remaining,new Date().toISOString(),user.id]);
     return true;
    });
-   if(!consumed)return NextResponse.json({error:"کد بازیابی قبلاً مصرف شده است."},{status:409});
+   if(!consumed){await recordAdminAudit({actor:user.username,action:"admin_mfa_failed",resourceType:"admin_session",resourceId:String(user.id),details:{reason:"recovery_code_replay"}});return NextResponse.json({error:"کد بازیابی قبلاً مصرف شده است."},{status:409});}
    usedRecoveryCode=true;
   }
   let sessionVersion:number;try{sessionVersion=await getAdminSessionVersion(user.username);}catch{return NextResponse.json({error:"سرویس نشست در دسترس نیست."},{status:503,headers:{"Cache-Control":"no-store"}});}
