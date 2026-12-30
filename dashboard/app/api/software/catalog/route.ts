@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { all, initDb, run } from "../../../../lib/db";
 import { isOutdatedVersion } from "../../../../lib/software-version";
+import { recordAdminAudit } from "../../../../lib/admin-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ export async function POST(request:Request){
       const outdated=comparison===null?-1:comparison?1:0;
       await run("UPDATE software_inventory SET latest_version=?,is_outdated=? WHERE id=?",[latest,outdated,row.id]);
     }
+    const saved=await all<any>("SELECT id FROM software_version_catalog WHERE name_key=? AND publisher_key=? LIMIT 1",[nameKey,publisherKey]);
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"software_version_catalog_upsert",resourceType:"software_version_catalog",resourceId:String(saved[0]?.id||""),details:{name,publisher,latestVersion:latest,updatedInstallations:installed.length}});
     return NextResponse.json({ok:true,updatedInstallations:installed.length});
   }catch(error){
     console.error("software version catalog save failed",error);
@@ -42,6 +45,7 @@ export async function DELETE(request:Request){
     if(!rows.length)return NextResponse.json({error:"مورد پیدا نشد."},{status:404});
     await run("DELETE FROM software_version_catalog WHERE id=?",[id]);
     await run("UPDATE software_inventory SET latest_version=NULL,is_outdated=0 WHERE lower(trim(name))=? AND lower(trim(COALESCE(publisher,'')))=?",[rows[0].name_key,rows[0].publisher_key]);
+    await recordAdminAudit({actor:request.headers.get("x-network-monitor-user")||"admin",action:"software_version_catalog_delete",resourceType:"software_version_catalog",resourceId:String(id),details:{nameKey:rows[0].name_key,publisherKey:rows[0].publisher_key}});
     return NextResponse.json({ok:true});
   }catch{return NextResponse.json({error:"حذف کاتالوگ ناموفق بود."},{status:500});}
 }
