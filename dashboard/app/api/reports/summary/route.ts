@@ -19,7 +19,7 @@ export async function GET(request:Request){
   const since=new Date(now-days*86400000).toISOString();
   const onlineCutoff=statusCutoffs(now).online;
   const [deviceTypes,osRows,manufacturers,popularSoftware,outdatedSoftware,clients,events,changes,probe,scanTrend,unmanagedCount,healthRows]=await Promise.all([
-   all<any>(`SELECT COALESCE(NULLIF(trim(device_type),''),'unknown') AS name,COUNT(DISTINCT identity_key) AS value FROM network_hosts GROUP BY COALESCE(NULLIF(trim(device_type),''),'unknown') ORDER BY value DESC LIMIT 30`),
+   all<any>(`SELECT COALESCE(NULLIF(trim(device_type),''),'unknown') AS name,COUNT(DISTINCT COALESCE(identity_key,ip)) AS value FROM network_hosts GROUP BY COALESCE(NULLIF(trim(device_type),''),'unknown') ORDER BY value DESC LIMIT 30`),
    all<any>(`SELECT COALESCE(NULLIF(trim(os_version),''),NULLIF(trim(os),''),'Unknown') AS name,COUNT(*) AS value FROM clients GROUP BY COALESCE(NULLIF(trim(os_version),''),NULLIF(trim(os),''),'Unknown') ORDER BY value DESC LIMIT 30`),
    all<any>(`SELECT COALESCE(NULLIF(trim(manufacturer),''),'Unknown') AS name,COALESCE(NULLIF(trim(model),''),'') AS model,COUNT(*) AS value FROM hardware_inventory WHERE component_type IN ('system','computer','baseboard') GROUP BY name,model ORDER BY value DESC LIMIT 30`),
    all<any>(`SELECT name,COUNT(DISTINCT agent_id) AS endpoints,COUNT(*) AS installs FROM software_inventory GROUP BY lower(name) ORDER BY endpoints DESC,installs DESC LIMIT 15`),
