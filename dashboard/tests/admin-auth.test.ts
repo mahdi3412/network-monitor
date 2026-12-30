@@ -145,5 +145,7 @@ test("users marked for first-login password change are restricted to account sec
  assert.equal(api.status,403);
  const change=await middleware(new NextRequest("http://localhost:3000/api/auth/change-password",{method:"POST",headers:{cookie:"nm_session="+token}}));
  assert.equal(change.headers.get("x-middleware-next"),"1");
+ const logout=await middleware(new NextRequest("http://localhost:3000/api/auth/logout",{method:"POST",headers:{cookie:"nm_session="+token}}));
+ assert.equal(logout.headers.get("x-middleware-next"),"1");
  delete process.env.ADMIN_SESSION_SECRET;
 });
