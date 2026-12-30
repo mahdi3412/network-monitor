@@ -73,7 +73,7 @@ async function verifyAdminSession(token:string){
   if(!valid)return null;
   const data=JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
   if(typeof data.sub!=="string"||!["admin","operator","viewer"].includes(data.role)||!Number.isFinite(data.exp)||data.exp<=Math.floor(Date.now()/1000))return null;
-  return {username:data.sub,role:data.role};
+  return {username:data.sub,role:data.role,mustChangePassword:Boolean(data.pwdChangeRequired)};
  }catch{return null;}
 }
 
@@ -132,6 +132,11 @@ export async function middleware(request: NextRequest) {
     const authRetry=rateLimit(request,10,15*60*1000,"auth-fail");
     if(authRetry!==null)return secureHeaders(new NextResponse("Too many failed authentication attempts.",{status:429,headers:{"Retry-After":String(authRetry),"Cache-Control":"no-store"}}));
     return secureHeaders(new NextResponse("Authentication required.",{status:401,headers:{"WWW-Authenticate":'Basic realm="Network Monitor", charset="UTF-8"',"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}}));
+  }
+
+  if(session?.mustChangePassword&&!["/account","/api/auth/change-password","/api/auth/logout"].includes(request.nextUrl.pathname)){
+    if(request.nextUrl.pathname.startsWith("/api/"))return secureHeaders(new NextResponse("Password change required.",{status:403,headers:{"Cache-Control":"no-store"}}));
+    return secureHeaders(NextResponse.redirect(new URL("/account?changePassword=1",request.url)));
   }
 
   const adminOnlyPath = ["/admin-audit","/api/admin-audit","/settings","/api/scan-settings","/alert-rules","/api/alert-rules","/api/assets/identity","/admin-users","/api/admin-users"].some(path=>request.nextUrl.pathname===path||request.nextUrl.pathname.startsWith(path+"/"));
