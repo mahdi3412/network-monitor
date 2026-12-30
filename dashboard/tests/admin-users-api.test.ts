@@ -24,12 +24,16 @@ test("database user can be created, sign in, receive a role session and change p
     assert.equal(signedIn.status,200);
     const cookie=String(signedIn.headers.get("set-cookie")||"").match(/nm_session=([^;]+)/)?.[1];
     assert.ok(cookie);
-    const session=await middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{cookie:"nm_session="+cookie}}));
-    assert.equal(session.headers.get("x-middleware-next"),"1");
-    assert.equal(session.headers.get("x-middleware-request-x-network-monitor-role"),"operator");
+    const firstLogin=await middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{cookie:"nm_session="+cookie}}));
+    assert.equal(firstLogin.status,403,"first-login password change must be enforced");
 
     const changed=await changePassword(new Request("http://localhost/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json","x-network-monitor-user":username},body:JSON.stringify({currentPassword:initialPassword,newPassword:nextPassword})}));
     assert.equal(changed.status,200);
+    const refreshedCookie=String(changed.headers.get("set-cookie")||"").match(/nm_session=([^;]+)/)?.[1];
+    assert.ok(refreshedCookie);
+    const session=await middleware(new NextRequest("http://localhost:3000/api/network-scan",{method:"POST",headers:{cookie:"nm_session="+refreshedCookie}}));
+    assert.equal(session.headers.get("x-middleware-next"),"1");
+    assert.equal(session.headers.get("x-middleware-request-x-network-monitor-role"),"operator");
     const oldLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:initialPassword})}));
     assert.equal(oldLogin.status,401);
     const newLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:nextPassword})}));
