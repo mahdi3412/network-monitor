@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server.js";
-import {all,initDb,run} from "../../../../../lib/db";
+import {all,initDb,run,withTransaction} from "../../../../../lib/db";
 import {createAdminSessionToken,getAdminSessionVersion,type AdminRole} from "../../../../../lib/admin-users";
 import {consumeRecoveryCode,decryptMfaSecret,verifyMfaChallengeToken,verifyTotpCode} from "../../../../../lib/admin-mfa";
 import {recordAdminAudit} from "../../../../../lib/admin-audit";
@@ -19,11 +19,14 @@ export async function POST(request:Request){
   if(!verifyTotpCode(mfaSecret,code)){
    const current=String(user.mfa_recovery_codes_hash||"[]");const remaining=consumeRecoveryCode(current,code);
    if(!remaining)return NextResponse.json({error:"کد یک‌بارمصرف یا بازیابی معتبر نیست."},{status:401,headers:{"Cache-Control":"no-store"}});
-   await run("UPDATE admin_users SET mfa_recovery_codes_hash=?,updated_at=? WHERE id=? AND mfa_recovery_codes_hash=?",[remaining,new Date().toISOString(),user.id,current]);
+   const consumed=await withTransaction(async tx=>{
+    const latest=await tx.all<any>("SELECT mfa_recovery_codes_hash FROM admin_users WHERE id=?",[user.id]);
+    if(String(latest[0]?.mfa_recovery_codes_hash||"[]")!==current)return false;
+    await tx.run("UPDATE admin_users SET mfa_recovery_codes_hash=?,updated_at=? WHERE id=?",[remaining,new Date().toISOString(),user.id]);
+    return true;
+   });
+   if(!consumed)return NextResponse.json({error:"کد بازیابی قبلاً مصرف شده است."},{status:409});
    usedRecoveryCode=true;
-   // A concurrent use of the same recovery code is rejected by the compare-and-swap update below.
-   const after=await all<any>("SELECT mfa_recovery_codes_hash FROM admin_users WHERE id=?",[user.id]);
-   if(String(after[0]?.mfa_recovery_codes_hash||"")===current)return NextResponse.json({error:"کد بازیابی قبلاً مصرف شده است."},{status:409});
   }
   let sessionVersion:number;try{sessionVersion=await getAdminSessionVersion(user.username);}catch{return NextResponse.json({error:"سرویس نشست در دسترس نیست."},{status:503,headers:{"Cache-Control":"no-store"}});}
   const token=createAdminSessionToken({username:user.username,role:user.role as AdminRole,secret,sessionVersion,mustChangePassword:Boolean(user.must_change_password)});
