@@ -133,3 +133,17 @@ test("database user signed session authenticates without bootstrap Basic Auth",a
  assert.equal(response.headers.get("x-middleware-request-x-network-monitor-role"),"operator");
  delete process.env.ADMIN_SESSION_SECRET;
 });
+
+
+test("users marked for first-login password change are restricted to account security",async()=>{
+ process.env.ADMIN_SESSION_SECRET="first-login-session-secret-with-more-than-32-characters";
+ const token=createAdminSessionToken({username:"new-db-user",role:"viewer",secret:process.env.ADMIN_SESSION_SECRET,mustChangePassword:true});
+ const page=await middleware(new NextRequest("http://localhost:3000/clients",{headers:{cookie:"nm_session="+token}}));
+ assert.equal(page.status,307);
+ assert.ok(page.headers.get("location")?.includes("/account?changePassword=1"));
+ const api=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+token}}));
+ assert.equal(api.status,403);
+ const change=await middleware(new NextRequest("http://localhost:3000/api/auth/change-password",{method:"POST",headers:{cookie:"nm_session="+token}}));
+ assert.equal(change.headers.get("x-middleware-next"),"1");
+ delete process.env.ADMIN_SESSION_SECRET;
+});
