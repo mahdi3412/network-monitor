@@ -126,14 +126,25 @@ test("failed Basic Auth attempts are limited independently from normal API traff
 test("database user signed session authenticates without bootstrap Basic Auth",async()=>{
  delete process.env.ADMIN_USERNAME;delete process.env.ADMIN_PASSWORD;
  process.env.ADMIN_SESSION_SECRET="test-session-secret-with-more-than-32-characters";
- const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET});
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async()=>new Response(JSON.stringify({result:0}),{status:200})) as typeof fetch;
+ const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET,sessionVersion:0});
  const response=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+token}}));
  assert.equal(response.headers.get("x-middleware-next"),"1");
  assert.equal(response.headers.get("x-middleware-request-x-network-monitor-user"),"db-operator");
  assert.equal(response.headers.get("x-middleware-request-x-network-monitor-role"),"operator");
+ globalThis.fetch=originalFetch;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;
  delete process.env.ADMIN_SESSION_SECRET;
 });
 
+test("database sessions fail closed when shared session revocation service is unavailable",async()=>{
+ process.env.ADMIN_SESSION_SECRET="revocation-fail-closed-secret-more-than-32";
+ const token=createAdminSessionToken({username:"db-operator",role:"operator",secret:process.env.ADMIN_SESSION_SECRET,sessionVersion:0});
+ process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
+ const originalFetch=globalThis.fetch;globalThis.fetch=(async()=>new Response("offline",{status:503})) as typeof fetch;
+ try{const response=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+token}}));assert.equal(response.status,503);}
+ finally{globalThis.fetch=originalFetch;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;delete process.env.ADMIN_SESSION_SECRET;}
+});
 
 test("users marked for first-login password change are restricted to account security",async()=>{
  process.env.ADMIN_SESSION_SECRET="first-login-session-secret-with-more-than-32-characters";
