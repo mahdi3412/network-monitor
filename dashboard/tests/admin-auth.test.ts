@@ -199,3 +199,18 @@ test("configured Upstash rate limit is shared and fails closed on backend errors
   delete process.env.TRUST_PROXY_HEADERS;
  }
 });
+
+test("administrator subnet allow-list supports IPv6 CIDR and rejects malformed ranges",async()=>{
+ process.env.ADMIN_USERNAME=username;process.env.ADMIN_PASSWORD=password;
+ process.env.TRUST_PROXY_HEADERS="true";process.env.REQUIRE_HTTPS="false";
+ process.env.ADMIN_ALLOWED_CIDRS="2001:db8:1234::/48,2001:db8:ffff::1/128";
+ const allowed=await middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"2001:db8:1234:abcd::25"}}));
+ assert.equal(allowed.headers.get("x-middleware-next"),"1");
+ const exact=await middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"2001:db8:ffff::1"}}));
+ assert.equal(exact.headers.get("x-middleware-next"),"1");
+ const denied=await middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"2001:db8:5678::1"}}));
+ assert.equal(denied.status,403);
+ const malformed=await middleware(new NextRequest("http://localhost:3000/",{headers:{authorization,"x-forwarded-proto":"https","x-forwarded-for":"2001:db8:1234:zz::1"}}));
+ assert.equal(malformed.status,403);
+ delete process.env.TRUST_PROXY_HEADERS;delete process.env.REQUIRE_HTTPS;delete process.env.ADMIN_ALLOWED_CIDRS;
+});
