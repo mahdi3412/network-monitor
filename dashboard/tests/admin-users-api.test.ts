@@ -18,6 +18,7 @@ test("database user can be created, sign in, receive a role session and change p
   globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
     const command=JSON.parse(String(init?.body||"[]"));
     if(command[0]==="GET")return new Response(JSON.stringify({result:sessionVersion}),{status:200});
+    if(command[0]==="EVAL")return new Response(JSON.stringify({result:[1,60]}),{status:200});
     if(command[0]==="INCR")return new Response(JSON.stringify({result:++sessionVersion}),{status:200});
     return new Response(JSON.stringify({result:"OK"}),{status:200});
   }) as typeof fetch;
