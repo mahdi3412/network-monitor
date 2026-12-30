@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import dns from "node:dns/promises";
 import { all, initDb, run, transaction } from "../../../lib/db";
 import { normalizeHostname, shortHostname } from "../../../lib/hostname";
+import { recordAdminAudit } from "../../../lib/admin-audit";
 import {
   getAdConfig,
   lookupAdComputer,
@@ -21,6 +22,9 @@ function json(data: unknown, status = 200) {
     headers: { "Cache-Control": "no-store" }
   });
 }
+
+function auditActor(request:Request){return request.headers.get("x-network-monitor-user")||"admin";}
+function auditIp(request:Request){return process.env.TRUST_PROXY_HEADERS==="true"?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim().slice(0,80)||null:null;}
 
 function normalizeMac(value: unknown): string {
   return String(value || "").trim().toLowerCase().replace(/[^0-9a-f]/g, "");
@@ -42,6 +46,7 @@ export async function GET(request: Request) {
 
     if (test) {
       const result = await testAdConnection();
+      await recordAdminAudit({actor:auditActor(request),action:"ad_connection_test",resourceType:"directory_integration",details:{success:Boolean(result?.ok)},sourceIp:auditIp(request)});
       return json({
         ok: Boolean(result?.ok),
         config: getAdConfig(),
@@ -51,11 +56,13 @@ export async function GET(request: Request) {
 
     if (personnelId) {
       const user = await lookupAdUserByPersonnel(personnelId);
+      await recordAdminAudit({actor:auditActor(request),action:"ad_user_lookup",resourceType:"directory_user",resourceId:personnelId,details:{found:Boolean(user)},sourceIp:auditIp(request)});
       return json({ ok: true, found: Boolean(user), user });
     }
 
     if (computerName) {
       const computer = await lookupAdComputer(computerName);
+      await recordAdminAudit({actor:auditActor(request),action:"ad_computer_lookup",resourceType:"directory_computer",resourceId:computerName,details:{found:Boolean(computer)},sourceIp:auditIp(request)});
       return json({ ok: true, found: Boolean(computer), computer });
     }
 
@@ -781,6 +788,7 @@ export async function POST(request: Request) {
       const adNameSamples = Array.from(names).slice(0, 10);
       const adDnsSamples = Array.from(dnsNames).slice(0, 10);
 
+      await recordAdminAudit({actor:auditActor(request),action:"ad_computers_sync",resourceType:"directory_computers",details:{received:computers.length,persisted:statements.length,matchedInventory:matchedIps.size},sourceIp:auditIp(request)});
       return json({
         ok: true,
         synced: computers.length,
@@ -881,6 +889,7 @@ export async function POST(request: Request) {
         await transaction([...statements, ...cleanup]);
       }
 
+      await recordAdminAudit({actor:auditActor(request),action:"ad_users_sync",resourceType:"directory_users",details:{received:users.length,persisted:statements.length},sourceIp:auditIp(request)});
       return json({ ok: true, synced: statements.length, total: users.length });
     }
 
@@ -889,6 +898,7 @@ export async function POST(request: Request) {
       const user = await lookupAdUserByPersonnel(personnelId);
 
       if (!user) {
+        await recordAdminAudit({actor:auditActor(request),action:"ad_user_sync",resourceType:"directory_user",resourceId:personnelId,details:{found:false},sourceIp:auditIp(request)});
         return json({ ok: true, found: false, personnelId });
       }
 
@@ -910,11 +920,14 @@ export async function POST(request: Request) {
         ]
       );
 
+      await recordAdminAudit({actor:auditActor(request),action:"ad_user_sync",resourceType:"directory_user",resourceId:personnelId,details:{found:true,username:user.username},sourceIp:auditIp(request)});
       return json({ ok: true, found: true, user });
     }
 
     if (body?.action === "sync-computer" && body?.computerName) {
-      const computer = await lookupAdComputer(String(body.computerName));
+      const computerName=String(body.computerName);
+      const computer = await lookupAdComputer(computerName);
+      await recordAdminAudit({actor:auditActor(request),action:"ad_computer_lookup",resourceType:"directory_computer",resourceId:computerName,details:{found:Boolean(computer)},sourceIp:auditIp(request)});
       return json({ ok: true, found: Boolean(computer), computer });
     }
 
