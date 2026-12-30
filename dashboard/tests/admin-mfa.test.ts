@@ -42,6 +42,8 @@ test("database account can enroll TOTP, complete MFA login and use a one-time re
   const command=JSON.parse(String(init?.body||"[]"));
   if(command[0]==="GET")return new Response(JSON.stringify({result:sessionVersion}),{status:200});
   if(command[0]==="INCR")return new Response(JSON.stringify({result:++sessionVersion}),{status:200});
+  if(command[0]==="SET")return new Response(JSON.stringify({result:"OK"}),{status:200});
+  if(command[0]==="EVAL"&&command.length===4)return new Response(JSON.stringify({result:"1"}),{status:200});
   if(command[0]==="EVAL")return new Response(JSON.stringify({result:[1,60]}),{status:200});
   return new Response(JSON.stringify({result:"OK"}),{status:200});
  }) as typeof fetch;
@@ -62,6 +64,8 @@ test("database account can enroll TOTP, complete MFA login and use a one-time re
   const challenge=cookie(firstLogin,"nm_mfa_challenge");assert.ok(challenge);
   const verified=await verifyMfa(new Request("http://localhost/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json",cookie:"nm_mfa_challenge="+challenge},body:JSON.stringify({code:totp(setupData.secret)})}));
   assert.equal(verified.status,200);assert.ok(cookie(verified,"nm_session"));
+  const challengeReplay=await verifyMfa(new Request("http://localhost/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json",cookie:"nm_mfa_challenge="+challenge},body:JSON.stringify({code:totp(setupData.secret)})}));
+  assert.equal(challengeReplay.status,401,"MFA challenge tokens must be one-time");
   const secondLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})}));
   const secondChallenge=cookie(secondLogin,"nm_mfa_challenge");assert.ok(secondChallenge);
   const recoveryLogin=await verifyMfa(new Request("http://localhost/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json",cookie:"nm_mfa_challenge="+secondChallenge},body:JSON.stringify({code:recovery[0]})}));
