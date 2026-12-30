@@ -38,6 +38,7 @@ test("database account can enroll TOTP, complete MFA login and use a one-time re
  const username="mfa-ci-"+Date.now(),password="mfa-ci-strong-password-2026";
  process.env.ADMIN_SESSION_SECRET="ci-mfa-session-secret-at-least-32-characters";
  process.env.ADMIN_MFA_ENCRYPTION_KEY="b".repeat(64);
+ process.env.TRUST_PROXY_HEADERS="true";
  process.env.UPSTASH_REDIS_REST_URL="https://redis.example";process.env.UPSTASH_REDIS_REST_TOKEN="test-token";
  const originalFetch=globalThis.fetch;let sessionVersion=0;const challengeKeys=new Set<string>();
  globalThis.fetch=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
@@ -64,8 +65,10 @@ test("database account can enroll TOTP, complete MFA login and use a one-time re
   const firstLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})}));
   assert.equal(firstLogin.status,200);assert.equal((await firstLogin.json() as any).mfaRequired,true);
   const challenge=cookie(firstLogin,"nm_mfa_challenge");assert.ok(challenge);
-  const verified=await verifyMfa(new Request("http://localhost/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json",cookie:"nm_mfa_challenge="+challenge},body:JSON.stringify({code:totp(setupData.secret)})}));
+  const verified=await verifyMfa(new Request("http://localhost/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json",cookie:"nm_mfa_challenge="+challenge,"x-forwarded-for":"203.0.113.77"},body:JSON.stringify({code:totp(setupData.secret)})}));
   assert.equal(verified.status,200);assert.ok(cookie(verified,"nm_session"));
+  const successAudit=await all<any>("SELECT source_ip FROM admin_audit_log WHERE actor=? AND action=? ORDER BY id DESC LIMIT 1",[username,"admin_login_success"]);
+  assert.equal(successAudit[0]?.source_ip,"203.0.113.77");
   const challengeReplay=await verifyMfa(new Request("http://localhost/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json",cookie:"nm_mfa_challenge="+challenge},body:JSON.stringify({code:totp(setupData.secret)})}));
   assert.equal(challengeReplay.status,401,"MFA challenge tokens must be one-time");
   const secondLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})}));
@@ -82,6 +85,6 @@ test("database account can enroll TOTP, complete MFA login and use a one-time re
   assert.equal((await finalStatus.json()).enabled,false);
  }finally{
   if(userId){await run("DELETE FROM admin_audit_log WHERE actor=? OR resource_id=?",[username,String(userId)]);await run("DELETE FROM admin_users WHERE id=?",[userId]);}
-  globalThis.fetch=originalFetch;delete process.env.ADMIN_SESSION_SECRET;delete process.env.ADMIN_MFA_ENCRYPTION_KEY;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  globalThis.fetch=originalFetch;delete process.env.ADMIN_SESSION_SECRET;delete process.env.ADMIN_MFA_ENCRYPTION_KEY;delete process.env.UPSTASH_REDIS_REST_URL;delete process.env.UPSTASH_REDIS_REST_TOKEN;delete process.env.TRUST_PROXY_HEADERS;
  }
 });
