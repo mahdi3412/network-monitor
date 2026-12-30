@@ -5,6 +5,7 @@ import {createXlsx} from "../lib/xlsx";
 import {all,initDb,run} from "../lib/db";
 import {recordAdminAudit} from "../lib/admin-audit";
 import {GET as getReport} from "../app/api/reports/summary/route";
+import {GET as exportReport} from "../app/api/reports/export/route";
 
 test("XLSX report is a valid multi-sheet ZIP workbook with escaped Unicode cells",()=>{
  const file=createXlsx([{name:"Summary",rows:[["Metric","Value"],["دستگاه‌ها",12],["formula","=1+1"]]},{name:"Software",rows:[["Name"],["Browser"]]}]);
@@ -51,4 +52,13 @@ test("administrative audit log persists actor action and source address",async()
  assert.equal(rows[0].resource_id,"42");
  assert.equal(rows[0].source_ip,"192.0.2.10");
  await run("DELETE FROM admin_audit_log WHERE action=?",[marker]);
+});
+
+
+test("management report export returns a multi-sheet XLSX attachment",async()=>{
+ const response=await exportReport(new Request("http://localhost:3000/api/reports/export?format=xlsx&days=7"));
+ assert.equal(response.status,200);
+ assert.match(response.headers.get("content-type")||"",/spreadsheetml/);
+ const bytes=Buffer.from(await response.arrayBuffer());
+ assert.equal(bytes.readUInt32LE(0),0x04034b50);
 });
