@@ -661,6 +661,8 @@ export function initDb(): Promise<void> {
   )`);
 
   await applySchemaMigration("20261230_006_legacy_compatibility_columns",async()=>{
+    const alertCooldownColumns=await rawAll<any>("PRAGMA table_info(alert_rules)");
+    if(!alertCooldownColumns.some((column)=>column.name==="cooldown_seconds"))await rawRun("ALTER TABLE alert_rules ADD COLUMN cooldown_seconds INTEGER NOT NULL DEFAULT 0");
     const softwareColumns = await rawAll<any>("PRAGMA table_info(software_inventory)");
     if (!softwareColumns.some((column) => column.name === "latest_version")) await rawRun("ALTER TABLE software_inventory ADD COLUMN latest_version TEXT");
     if (!softwareColumns.some((column) => column.name === "is_outdated")) await rawRun("ALTER TABLE software_inventory ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0");
