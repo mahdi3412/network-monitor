@@ -21,6 +21,26 @@ function secureHeaders(response:NextResponse){
  return response;
 }
 
+function ipv4Number(value:string):number|null{
+ const parts=value.split(".");
+ if(parts.length!==4)return null;
+ let result=0;
+ for(const part of parts){if(!/^(0|[1-9]\\d{0,2})$/.test(part))return null;const n=Number(part);if(n>255)return null;result=(result*256+n)>>>0;}
+ return result>>>0;
+}
+function ipAllowed(ip:string,cidrs:string[]){
+ const address=ipv4Number(ip);
+ if(address===null)return false;
+ return cidrs.some((entry)=>{
+  const [network,prefixText]=entry.trim().split("/");
+  const base=ipv4Number(network);
+  const prefix=prefixText===undefined?32:Number(prefixText);
+  if(base===null||!Number.isInteger(prefix)||prefix<0||prefix>32)return false;
+  const mask=prefix===0?0:(0xffffffff<<(32-prefix))>>>0;
+  return (address&mask)===(base&mask);
+ });
+}
+
 function basicToken(username: string, password: string): string {
   const bytes = new TextEncoder().encode(`${username}:${password}`);
   let binary = "";
@@ -97,6 +117,14 @@ export function middleware(request: NextRequest) {
     const operatorAllowed = pathname === "/api/network-scan" || pathname === "/api/network-events";
     if (matched.role === "viewer" || (matched.role === "operator" && !operatorAllowed)) {
       return secureHeaders(new NextResponse("Insufficient role for this operation.", { status: 403, headers: { "Cache-Control":"no-store" } }));
+    }
+  }
+
+  const allowedCidrs=(process.env.ADMIN_ALLOWED_CIDRS||"").split(",").map(value=>value.trim()).filter(Boolean);
+  if(allowedCidrs.length){
+    const sourceIp=trustedProxy?(request.headers.get("x-forwarded-for")||"").split(",")[0].trim():"";
+    if(!sourceIp||!ipAllowed(sourceIp,allowedCidrs)){
+      return secureHeaders(new NextResponse("Administrative access is not allowed from this subnet.",{status:403,headers:{"Cache-Control":"no-store"}}));
     }
   }
 
