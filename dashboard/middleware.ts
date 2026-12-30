@@ -25,7 +25,7 @@ function ipv4Number(value:string):number|null{
  const parts=value.split(".");
  if(parts.length!==4)return null;
  let result=0;
- for(const part of parts){if(!/^(0|[1-9]\\d{0,2})$/.test(part))return null;const n=Number(part);if(n>255)return null;result=(result*256+n)>>>0;}
+ for(const part of parts){if(!/^(0|[1-9]\d{0,2})$/.test(part))return null;const n=Number(part);if(n>255)return null;result=(result*256+n)>>>0;}
  return result>>>0;
 }
 function ipAllowed(ip:string,cidrs:string[]){
