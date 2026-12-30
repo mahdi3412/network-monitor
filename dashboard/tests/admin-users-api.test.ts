@@ -72,8 +72,12 @@ test("database user can be created, sign in, receive a role session and change p
     assert.match(String(failedAudit[0]?.details_json||""),/invalid_password/);
     const newLogin=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:nextPassword})}));
     assert.equal(newLogin.status,200);
+    const newLoginCookie=String(newLogin.headers.get("set-cookie")||"").match(/nm_session=([^;]+)/)?.[1];
+    assert.ok(newLoginCookie);
     const loggedOut=await logout(new Request("http://localhost/api/auth/logout",{method:"POST",headers:{"x-network-monitor-user":username}}));
     assert.equal(loggedOut.status,200);
+    const logoutRevoked=await middleware(new NextRequest("http://localhost:3000/api/clients",{headers:{cookie:"nm_session="+newLoginCookie}}));
+    assert.equal(logoutRevoked.status,401,"logout must revoke all sessions for the account");
     const logoutAudit=await all<any>("SELECT action FROM admin_audit_log WHERE action='admin_logout' AND actor=? ORDER BY id DESC LIMIT 1",[username]);
     assert.equal(logoutAudit[0]?.action,"admin_logout");
   }finally{
